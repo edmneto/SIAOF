@@ -1,0 +1,12 @@
+def menu():
+    print("\n===== SIAOF - Sistema Integrado de Análise Operacional e Financeiro =====")
+    print("1 - Importar PDF")
+    print("2 - Exportar para Excel")
+    print("3 - Relatório Geral")
+    print("4 - Relatório Geral por Linha")
+    print("5 - Gráfico Top 5 Linhas")
+    print("6 - Gráfico Pizza (Tipos)")
+    print("7 - Ranking das Linhas")
+    print("8 - Ranking de Motoristas")
+    print("9 - Ranking de Carros")
+    print("0 - Sair")

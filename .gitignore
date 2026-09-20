@@ -1,0 +1,33 @@
+# Ambiente virtual
+.venv/
+venv/
+
+# Cache do Python
+__pycache__/
+*.py[cod]
+
+# PyInstaller
+build/
+dist/
+*.spec
+
+# Arquivos de correção e dados locais
+correcoes_bilhetagem.json
+correcoes_km.json
+
+# Banco de dados local
+*.db
+*.sqlite
+*.sqlite3
+
+# Arquivos temporários
+*.log
+*.tmp
+
+# Configurações locais
+.idea/
+.vscode/
+
+# Sistema operacional
+Thumbs.db
+.DS_Store
