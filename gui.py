@@ -364,18 +364,90 @@ def criar_base_bilhetagem():
     if df_bilhetagem is None:
         return None
 
+    dados = df_bilhetagem.copy()
+
+    # ==========================================
+    # PASSAGEIRO EQUIVALENTE
+    # ==========================================
+    #
+    # Regras:
+    # - Somente aplicações com valor > 0 entram
+    # - ESTUDANTES = quantidade / 2
+    # - ESTUDANTIL TDV = não entra
+    # - Demais aplicações com valor > 0 = quantidade
+    # - Aplicações com valor = 0 = não entram
+    #
+
+    dados["Passageiros_Equivalentes"] = 0.0
+
+    filtro_valor = dados["valor_total"] > 0
+
+    filtro_estudantes = (
+        dados["tipo"]
+        .astype(str)
+        .str.upper()
+        .str.strip()
+        == "ESTUDANTES"
+    )
+
+    filtro_estudantil_tdv = (
+        dados["tipo"]
+        .astype(str)
+        .str.upper()
+        .str.strip()
+        == "ESTUDANTIL TDV"
+    )
+
+    # ESTUDANTES → meia passagem
+    dados.loc[
+        filtro_valor
+        & filtro_estudantes
+        & ~filtro_estudantil_tdv,
+        "Passageiros_Equivalentes"
+    ] = (
+        dados.loc[
+            filtro_valor
+            & filtro_estudantes
+            & ~filtro_estudantil_tdv,
+            "quantidade"
+        ] / 2
+    )
+
+    # Demais aplicações pagantes
+    dados.loc[
+        filtro_valor
+        & ~filtro_estudantes
+        & ~filtro_estudantil_tdv,
+        "Passageiros_Equivalentes"
+    ] = dados.loc[
+        filtro_valor
+        & ~filtro_estudantes
+        & ~filtro_estudantil_tdv,
+        "quantidade"
+    ]
+
+    # ==========================================
+    # CONSOLIDAÇÃO
+    # ==========================================
+
     base = (
-        df_bilhetagem
+        dados
         .groupby(
-            ["empresa", "data", "carro", "Linha_Limpa", "Linha_Comparacao"],
+            [
+                "empresa",
+                "data",
+                "carro",
+                "Linha_Limpa",
+                "Linha_Comparacao"
+            ],
             as_index=False
         )
         .agg({
             "quantidade": "sum",
-            "valor_total": "sum"
+            "valor_total": "sum",
+            "Passageiros_Equivalentes": "sum"
         })
     )
-
 
     return base
 
@@ -724,6 +796,7 @@ def criar_base_operacional():
             "carro",
             "Linha_Limpa",
             "quantidade",
+            "Passageiros_Equivalentes",
             "valor_total",
             "Total Viagens",
             "Distancia_Final"
@@ -736,6 +809,7 @@ def criar_base_operacional():
         "Carro",
         "Linha",
         "Passageiros",
+        "Passageiro_Equivalente",
         "Receita",
         "Viagens",
         "Distancia"
@@ -763,7 +837,6 @@ def criar_base_operacional():
 
     print(f"Base Operacional: {len(df_base_operacional)} registros")
     print(f"Receita Base Operacional: {df_base_operacional['Receita'].sum():.2f}")
-
 
     return df_base_operacional
     
@@ -973,6 +1046,7 @@ def gerar_relatorio_linha_mensal():
         )
         .agg({
             "Passageiros": "sum",
+            "Passageiro_Equivalente": "sum",
             "Receita": "sum",
             "Viagens": "sum",
             "Distancia": "sum"
@@ -1207,6 +1281,8 @@ def relatorio_linha_mensal():
 
     total_pass = relatorio["Passageiros"].sum()
 
+    total_pass_equiv = relatorio["Passageiro_Equivalente"].sum()
+
     total_receita = relatorio["Receita"].sum()
 
     total_viagens = relatorio["Viagens"].sum()
@@ -1235,6 +1311,11 @@ def relatorio_linha_mensal():
     relatorio_exibicao["Passageiros"] = (
         relatorio_exibicao["Passageiros"]
         .apply(formatar_numero)
+    )
+
+    relatorio_exibicao["Passageiro_Equivalente"] = (
+        relatorio_exibicao["Passageiro_Equivalente"]
+        .apply(formatar_decimal)
     )
 
     relatorio_exibicao["Receita"] = (
@@ -1299,6 +1380,11 @@ def relatorio_linha_mensal():
     )
 
     texto += (
+        f"Passageiro Equivalente: "
+        f"{formatar_decimal(total_pass_equiv)}\n"
+    )
+
+    texto += (
         f"Receita: R$ "
         f"{formatar_decimal(total_receita)}\n"
     )
@@ -1340,6 +1426,7 @@ def gerar_relatorio_empresa_mensal():
         )
         .agg({
             "Passageiros": "sum",
+            "Passageiro_Equivalente": "sum",
             "Receita": "sum",
             "Viagens": "sum",
             "Distancia": "sum"
@@ -1398,6 +1485,8 @@ def relatorio_empresa_mensal():
 
     total_pass = relatorio["Passageiros"].sum()
 
+    total_pass_equiv = relatorio["Passageiro_Equivalente"].sum()
+
     total_receita = relatorio["Receita"].sum()
 
     total_viagens = relatorio["Viagens"].sum()
@@ -1425,6 +1514,10 @@ def relatorio_empresa_mensal():
 
     relatorio["Passageiros"] = relatorio["Passageiros"].apply(
         formatar_numero
+    )
+
+    relatorio["Passageiro_Equivalente"] = relatorio["Passageiro_Equivalente"].apply(
+        formatar_decimal
     )
 
     relatorio["Receita"] = relatorio["Receita"].apply(
@@ -1484,6 +1577,11 @@ def relatorio_empresa_mensal():
     )
 
     texto += (
+        f"Passageiro Equivalente: "
+        f"{formatar_decimal(total_pass_equiv)}\n"
+    )
+
+    texto += (
         f"Receita: R$ "
         f"{formatar_decimal(total_receita)}\n"
     )
@@ -1529,6 +1627,7 @@ def gerar_relatorio_empresa_diario():
         )
         .agg({
             "Passageiros": "sum",
+            "Passageiro_Equivalente": "sum",
             "Receita": "sum",
             "Viagens": "sum",
             "Distancia": "sum"
@@ -1787,6 +1886,8 @@ def relatorio_empresa_diario():
 
         total_pass = df_data["Passageiros"].sum()
 
+        total_pass_equiv = df_data["Passageiro_Equivalente"].sum()
+
         total_receita = df_data["Receita"].sum()
 
         total_viagens = df_data["Viagens"].sum()
@@ -1812,6 +1913,10 @@ def relatorio_empresa_diario():
 
         df_data["Passageiros"] = df_data["Passageiros"].apply(
             formatar_numero
+        )
+
+        df_data["Passageiro_Equivalente"] = df_data["Passageiro_Equivalente"].apply(
+            formatar_decimal
         )
 
         df_data["Receita"] = df_data["Receita"].apply(
@@ -1850,6 +1955,7 @@ def relatorio_empresa_diario():
             [
                 "Empresa",
                 "Passageiros",
+                "Passageiro_Equivalente",
                 "Receita",
                 "Viagens",
                 "Distância",
@@ -1875,6 +1981,11 @@ def relatorio_empresa_diario():
         texto += (
             f"Passageiros: "
             f"{formatar_numero(total_pass)}\n"
+        )
+
+        texto += (
+            f"Passageiro Equivalente: "
+            f"{formatar_decimal(total_pass_equiv)}\n"
         )
 
         texto += (
@@ -1927,6 +2038,7 @@ def gerar_relatorio_veiculo_diario():
         )
         .agg({
             "Passageiros": "sum",
+            "Passageiro_Equivalente": "sum",
             "Receita": "sum",
             "Viagens": "sum",
             "Distancia": "sum"
@@ -2225,6 +2337,7 @@ def relatorio_veiculo_diario():
                 "Linha",
                 "Linhas",
                 "Passageiros",
+                "Passageiro_Equivalente",
                 "Receita",
                 "Viagens",
                 "Distancia",
@@ -2238,6 +2351,7 @@ def relatorio_veiculo_diario():
 
         total_pass = df_data["Passageiros"].sum()
         total_receita = df_data["Receita"].sum()
+        total_pass_equiv = df_data["Passageiro_Equivalente"].sum()
         total_viagens = df_data["Viagens"].sum()
         total_distancia = df_data["Distancia"].sum()
 
@@ -2261,6 +2375,7 @@ def relatorio_veiculo_diario():
         )
 
         df_data["Passageiros"] = df_data["Passageiros"].apply(formatar_numero)
+        df_data["Passageiro_Equivalente"] = (df_data["Passageiro_Equivalente"].apply(formatar_decimal))
         df_data["Receita"] = df_data["Receita"].apply(formatar_decimal)
         df_data["Viagens"] = df_data["Viagens"].apply(formatar_numero)
         df_data["Distância"] = df_data["Distância"].apply(formatar_decimal)
@@ -2298,6 +2413,11 @@ def relatorio_veiculo_diario():
         texto += (
             f"Passageiros: "
             f"{formatar_numero(total_pass)}\n"
+        )
+
+        texto += (
+            f"Passageiro Equivalente: "
+            f"{formatar_decimal(total_pass_equiv)}\n"
         )
 
         texto += (
@@ -2348,6 +2468,7 @@ def gerar_relatorio_linha_diario():
         )
         .agg({
             "Passageiros": "sum",
+            "Passageiro_Equivalente": "sum",
             "Receita": "sum",
             "Viagens": "sum",
             "Distancia": "sum"
@@ -2597,7 +2718,9 @@ def relatorio_linha_diario():
         ].copy()
 
         total_pass = df_data["Passageiros"].sum()
-
+        
+        total_pass_equiv = df_data["Passageiro_Equivalente"].sum()
+        
         total_receita = df_data["Receita"].sum()
 
         total_viagens = df_data["Viagens"].sum()
@@ -2624,6 +2747,11 @@ def relatorio_linha_diario():
         df_data["Passageiros"] = (
             df_data["Passageiros"]
             .apply(formatar_numero)
+        )
+
+        df_data["Passageiro_Equivalente"] = (
+            df_data["Passageiro_Equivalente"]
+            .apply(formatar_decimal)
         )
 
         df_data["Receita"] = (
@@ -2670,6 +2798,7 @@ def relatorio_linha_diario():
             [
                 "Linha",
                 "Passageiros",
+                "Passageiro_Equivalente",
                 "Receita",
                 "Viagens",
                 "Distância",
@@ -2694,6 +2823,11 @@ def relatorio_linha_diario():
         texto += (
             f"Passageiros: "
             f"{formatar_numero(total_pass)}\n"
+        )
+
+        texto += (
+            f"Passageiro Equivalente: "
+            f"{formatar_decimal(total_pass_equiv)}\n"
         )
 
         texto += (
@@ -2746,6 +2880,7 @@ def gerar_relatorio_veiculo_mensal():
         )
         .agg({
             "Passageiros": "sum",
+            "Passageiro_Equivalente": "sum",
             "Receita": "sum",
             "Viagens": "sum",
             "Distancia": "sum"
@@ -2815,6 +2950,7 @@ def gerar_relatorio_veiculo_mensal():
             "Linha",
             "Qtd_Linhas",
             "Passageiros",
+            "Passageiro_Equivalente",
             "Receita",
             "Viagens",
             "Distancia",
@@ -2855,6 +2991,8 @@ def relatorio_veiculo_mensal():
 
     total_pass = relatorio["Passageiros"].sum()
 
+    total_pass_equiv = relatorio["Passageiro_Equivalente"].sum()
+
     total_receita = relatorio["Receita"].sum()
 
     total_viagens = relatorio["Viagens"].sum()
@@ -2878,6 +3016,11 @@ def relatorio_veiculo_mensal():
     relatorio_exibicao["Passageiros"] = (
         relatorio_exibicao["Passageiros"]
         .apply(formatar_numero)
+    )
+
+    relatorio_exibicao["Passageiro_Equivalente"] = (
+        relatorio_exibicao["Passageiro_Equivalente"]
+        .apply(formatar_decimal)
     )
 
     relatorio_exibicao["Receita"] = (
@@ -2942,6 +3085,11 @@ def relatorio_veiculo_mensal():
     texto += (
         f"Passageiros: "
         f"{formatar_numero(total_pass)}\n"
+    )
+
+    texto += (
+        f"Passageiro Equivalente: "
+        f"{formatar_decimal(total_pass_equiv)}\n"
     )
 
     texto += (
