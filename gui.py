@@ -1107,6 +1107,7 @@ def exportar_pdf_linha_mensal():
     )
 
     total_pass = relatorio["Passageiros"].sum()
+    total_pass_equiv = relatorio["Passageiro_Equivalente"].sum()
     total_receita = relatorio["Receita"].sum()
     total_viagens = relatorio["Viagens"].sum()
     total_distancia = relatorio["Distancia"].sum()
@@ -1147,6 +1148,7 @@ def exportar_pdf_linha_mensal():
     dados = [[
         "Linha",
         "Pass.",
+        "Pass. Equiv.",
         "Receita",
         "Viagens",
         "Distância",
@@ -1162,6 +1164,7 @@ def exportar_pdf_linha_mensal():
         dados.append([
             str(linha["Linha"]),
             formatar_numero(linha["Passageiros"]),
+            formatar_decimal(linha["Passageiro_Equivalente"]),
             formatar_decimal(linha["Receita"]),
             formatar_numero(linha["Viagens"]),
             formatar_decimal(linha["Distancia"]),
@@ -1177,6 +1180,7 @@ def exportar_pdf_linha_mensal():
         colWidths=[
             60,   # Linha
             60,   # Pass
+            70,   # Pass. Equiv.
             80,   # Receita
             60,   # Viagens
             80,   # Km
@@ -1248,12 +1252,13 @@ def exportar_pdf_linha_mensal():
     )
 
     texto_resumo = f"""
-    Linhas Operadas: {formatar_numero(total_linhas)}<br/><br/>
-    Passageiros: {formatar_numero(total_pass)}<br/><br/>
-    Receita: R$ {formatar_decimal(total_receita)}<br/><br/>
-    Viagens: {formatar_numero(total_viagens)}<br/><br/>
-    Distância: {formatar_decimal(total_distancia)}<br/><br/>
-    IPK Geral: {formatar_decimal(ipk_geral)}<br/><br/>
+    Linhas Operadas: {formatar_numero(total_linhas)}<br/>
+    Passageiros: {formatar_numero(total_pass)}<br/>
+    Passageiro Equivalente: {formatar_decimal(total_pass_equiv)}<br/>
+    Receita: R$ {formatar_decimal(total_receita)}<br/>
+    Viagens: {formatar_numero(total_viagens)}<br/>
+    Distância: {formatar_decimal(total_distancia)}<br/>
+    IPK Geral: {formatar_decimal(ipk_geral)}<br/>
     Receita/Km Geral: {formatar_decimal(receita_km_geral)}
     """
 
@@ -1681,7 +1686,6 @@ def exportar_pdf_empresa_diario():
     base = criar_base_operacional()
 
     data_inicial = base["Data"].min()
-
     data_final = base["Data"].max()
 
     periodo = (
@@ -1693,13 +1697,10 @@ def exportar_pdf_empresa_diario():
     )
 
     total_pass = relatorio["Passageiros"].sum()
-
+    total_pass_equiv = relatorio["Passageiro_Equivalente"].sum()
     total_receita = relatorio["Receita"].sum()
-
     total_viagens = relatorio["Viagens"].sum()
-
     total_distancia = relatorio["Distancia"].sum()
-
     total_empresas = relatorio["Empresa"].nunique()
 
     ipk_geral = round(
@@ -1738,6 +1739,7 @@ def exportar_pdf_empresa_diario():
         "Data",
         "Empresa",
         "Pass.",
+        "Pass. Equiv.",
         "Receita",
         "Viagens",
         "Distância",
@@ -1754,6 +1756,7 @@ def exportar_pdf_empresa_diario():
             str(linha["Data"]),
             str(linha["Empresa"]),
             formatar_numero(linha["Passageiros"]),
+            formatar_decimal(linha["Passageiro_Equivalente"]),
             formatar_decimal(linha["Receita"]),
             formatar_numero(linha["Viagens"]),
             formatar_decimal(linha["Distancia"]),
@@ -1767,17 +1770,18 @@ def exportar_pdf_empresa_diario():
     tabela = Table(
         dados,
         colWidths=[
-            70,   # Data
-            90,   # Empresa
-            60,   # Pass
-            80,   # Receita
-            60,   # Viagens
-            80,   # Km
-            50,   # IPK
-            70,   # Pass/Viag
-            60,   # Rec/Km
-            80,   # Rec/Viag
-            70    # Km/Viag
+            65,   # Data
+            130,  # Empresa
+            50,   # Pass
+            70,   # Pass. Equiv.
+            70,   # Receita
+            55,   # Viagens
+            70,   # Distância
+            40,   # IPK
+            60,   # Pass/Viag
+            55,   # Rec/Km
+            65,   # Rec/Viag
+            55    # Km/Viag
         ],
         repeatRows=1
     )
@@ -1786,18 +1790,13 @@ def exportar_pdf_empresa_diario():
         TableStyle([
             ("BACKGROUND", (0,0), (-1,0), colors.darkblue),
             ("TEXTCOLOR", (0,0), (-1,0), colors.white),
-
             ("GRID", (0,0), (-1,-1), 1, colors.black),
-
             ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"),
-
             ("FONTSIZE", (0,0), (-1,-1), 8),
-
             ("ROWBACKGROUNDS",
-            (0,1),
-            (-1,-1),
-            [colors.whitesmoke, colors.lightgrey]),
-
+             (0,1),
+             (-1,-1),
+             [colors.whitesmoke, colors.lightgrey]),
             ("ALIGN", (0,0), (-1,-1), "CENTER")
         ])
     )
@@ -1808,7 +1807,9 @@ def exportar_pdf_empresa_diario():
 
     elementos.append(tabela)
 
-    elementos.append(PageBreak())
+    elementos.append(
+        PageBreak()
+    )
 
     estilo_titulo = ParagraphStyle(
         "TituloResumo",
@@ -1822,7 +1823,7 @@ def exportar_pdf_empresa_diario():
         fontName="Helvetica",
         fontSize=11,
         alignment=1,
-        leading=18
+        leading=14
     )
 
     elementos.append(
@@ -1837,16 +1838,17 @@ def exportar_pdf_empresa_diario():
     )
 
     elementos.append(
-        Spacer(1, 20)
+        Spacer(1, 15)
     )
 
     texto_resumo = f"""
-    Empresas Operadas: {formatar_numero(total_empresas)}<br/><br/>
-    Passageiros: {formatar_numero(total_pass)}<br/><br/>
-    Receita: R$ {formatar_decimal(total_receita)}<br/><br/>
-    Viagens: {formatar_numero(total_viagens)}<br/><br/>
-    Distância: {formatar_decimal(total_distancia)}<br/><br/>
-    IPK Geral: {formatar_decimal(ipk_geral)}<br/><br/>
+    Empresas Operadas: {formatar_numero(total_empresas)}<br/>
+    Passageiros: {formatar_numero(total_pass)}<br/>
+    Passageiro Equivalente: {formatar_decimal(total_pass_equiv)}<br/>
+    Receita: R$ {formatar_decimal(total_receita)}<br/>
+    Viagens: {formatar_numero(total_viagens)}<br/>
+    Distância: {formatar_decimal(total_distancia)}<br/>
+    IPK Geral: {formatar_decimal(ipk_geral)}<br/>
     Receita/Km Geral: {formatar_decimal(receita_km_geral)}
     """
 
@@ -2131,6 +2133,8 @@ def exportar_pdf_veiculo_diario():
 
     total_pass = relatorio["Passageiros"].sum()
 
+    total_pass_equiv = relatorio["Passageiro_Equivalente"].sum()
+
     total_receita = relatorio["Receita"].sum()
 
     total_viagens = relatorio["Viagens"].sum()
@@ -2178,6 +2182,7 @@ def exportar_pdf_veiculo_diario():
         "Linha",
         "Linhas",
         "Pass.",
+        "Pass. Equiv.",
         "Receita",
         "Viagens",
         "Distância",
@@ -2197,6 +2202,7 @@ def exportar_pdf_veiculo_diario():
             str(linha["Linha"]),
             formatar_numero(linha["Linhas"]),
             formatar_numero(linha["Passageiros"]),
+            formatar_decimal(linha["Passageiro_Equivalente"]),
             formatar_decimal(linha["Receita"]),
             formatar_numero(linha["Viagens"]),
             formatar_decimal(linha["Distancia"]),
@@ -2211,11 +2217,12 @@ def exportar_pdf_veiculo_diario():
         dados,
         colWidths=[
             55,   # Data
-            55,   # Empresa
+            120,   # Empresa
             45,   # Carro
             45,   # Linha
             35,   # Linhas
             45,   # Pass
+            60,   # Pass. Equiv.
             60,   # Receita
             45,   # Viagens
             60,   # Km
@@ -2287,12 +2294,13 @@ def exportar_pdf_veiculo_diario():
     )
 
     texto_resumo = f"""
-    Veículos Operados: {formatar_numero(total_veiculos)}<br/><br/>
-    Passageiros: {formatar_numero(total_pass)}<br/><br/>
-    Receita: R$ {formatar_decimal(total_receita)}<br/><br/>
-    Viagens: {formatar_numero(total_viagens)}<br/><br/>
-    Distância: {formatar_decimal(total_distancia)}<br/><br/>
-    IPK Geral: {formatar_decimal(ipk_geral)}<br/><br/>
+    Veículos Operados: {formatar_numero(total_veiculos)}<br/>
+    Passageiros: {formatar_numero(total_pass)}<br/>
+    Passageiro Equivalente: {formatar_decimal(total_pass_equiv)}<br/>
+    Receita: R$ {formatar_decimal(total_receita)}<br/>
+    Viagens: {formatar_numero(total_viagens)}<br/>
+    Distância: {formatar_decimal(total_distancia)}<br/>
+    IPK Geral: {formatar_decimal(ipk_geral)}<br/>
     Receita/Km Geral: {formatar_decimal(receita_km_geral)}
     """
 
@@ -2529,6 +2537,7 @@ def exportar_pdf_linha_diario():
     )
 
     total_pass = relatorio["Passageiros"].sum()
+    total_pass_equiv = relatorio["Passageiro_Equivalente"].sum()
     total_receita = relatorio["Receita"].sum()
     total_viagens = relatorio["Viagens"].sum()
     total_distancia = relatorio["Distancia"].sum()
@@ -2570,6 +2579,7 @@ def exportar_pdf_linha_diario():
         "Data",
         "Linha",
         "Pass.",
+        "Pass. Equiv.",
         "Receita",
         "Viagens",
         "Distância",
@@ -2586,6 +2596,7 @@ def exportar_pdf_linha_diario():
             str(linha["Data"]),
             str(linha["Linha"]),
             formatar_numero(linha["Passageiros"]),
+            formatar_decimal(linha["Passageiro_Equivalente"]),
             formatar_decimal(linha["Receita"]),
             formatar_numero(linha["Viagens"]),
             formatar_decimal(linha["Distancia"]),
@@ -2602,6 +2613,7 @@ def exportar_pdf_linha_diario():
             60,   # Data
             50,   # Linha
             60,   # Pass
+            70,   # Pass. Equiv.
             80,   # Receita
             60,   # Viagens
             80,   # Km
@@ -2673,12 +2685,13 @@ def exportar_pdf_linha_diario():
     )
 
     texto_resumo = f"""
-    Linhas Operadas: {formatar_numero(total_linhas)}<br/><br/>
-    Passageiros: {formatar_numero(total_pass)}<br/><br/>
-    Receita: R$ {formatar_decimal(total_receita)}<br/><br/>
-    Viagens: {formatar_numero(total_viagens)}<br/><br/>
-    Distância: {formatar_decimal(total_distancia)}<br/><br/>
-    IPK Geral: {formatar_decimal(ipk_geral)}<br/><br/>
+    Linhas Operadas: {formatar_numero(total_linhas)}<br/>
+    Passageiros: {formatar_numero(total_pass)}<br/>
+    Passageiro Equivalente: {formatar_decimal(total_pass_equiv)}<br/>
+    Receita: R$ {formatar_decimal(total_receita)}<br/>
+    Viagens: {formatar_numero(total_viagens)}<br/>
+    Distância: {formatar_decimal(total_distancia)}<br/>
+    IPK Geral: {formatar_decimal(ipk_geral)}<br/>
     Receita/Km Geral: {formatar_decimal(receita_km_geral)}
     """
 
@@ -3127,14 +3140,27 @@ def exportar_pdf_empresa_mensal():
 
     relatorio = gerar_relatorio_empresa_mensal()
 
+    if relatorio is None:
+        return
+
+    base = criar_base_operacional()
+
+    data_inicial = base["Data"].min()
+    data_final = base["Data"].max()
+
+    periodo = (
+        f"{data_inicial} até {data_final}"
+    )
+
+    data_emissao = datetime.now().strftime(
+        "%d/%m/%Y %H:%M"
+    )
+
     total_pass = relatorio["Passageiros"].sum()
-
+    total_pass_equiv = relatorio["Passageiro_Equivalente"].sum()
     total_receita = relatorio["Receita"].sum()
-
     total_viagens = relatorio["Viagens"].sum()
-
     total_distancia = relatorio["Distancia"].sum()
-
     total_empresas = relatorio["Empresa"].nunique()
 
     ipk_geral = round(
@@ -3147,24 +3173,6 @@ def exportar_pdf_empresa_mensal():
         2
     )
 
-    if relatorio is None:
-        return
-
-    base = criar_base_operacional()
-
-    data_inicial = base["Data"].min()
-
-    data_final = base["Data"].max()
-
-    periodo = (
-        f"{data_inicial} até {data_final}"
-    )
-
-    data_emissao = datetime.now().strftime(
-        "%d/%m/%Y %H:%M"
-    )
-
-
     caminho = filedialog.asksaveasfilename(
         defaultextension=".pdf",
         filetypes=[("PDF", "*.pdf")]
@@ -3173,104 +3181,24 @@ def exportar_pdf_empresa_mensal():
     if not caminho:
         return
 
-    pdf = canvas.Canvas(
+    doc = SimpleDocTemplate(
         caminho,
-        pagesize=landscape(A4)
+        pagesize=landscape(A4),
+        leftMargin=20,
+        rightMargin=20,
+        topMargin=120,
+        bottomMargin=30
     )
 
-    pdf.setFillColorRGB(
-        0.0,
-        0.15,
-        0.50
-    )
+    doc.periodo = periodo
+    doc.data_emissao = data_emissao
 
-    pdf.rect(
-        0,
-        560,
-        842,
-        35,
-        fill=1,
-        stroke=0
-    )
+    elementos = []
 
-    # Faixa azul
-    pdf.setFillColorRGB(
-        0.0,
-        0.15,
-        0.50
-    )
-
-    pdf.rect(
-        0,
-        560,
-        842,
-        35,
-        fill=1,
-        stroke=0
-    )
-
-    # Texto SIAOF na faixa
-    pdf.setFillColorRGB(
-        1,
-        1,
-        1
-    )
-
-    pdf.setFont(
-        "Helvetica-Bold",
-        18
-    )
-
-    pdf.drawCentredString(
-        420,
-        570,
-        "SIAOF"
-    )
-
-    # Volta para preto
-    pdf.setFillColorRGB(
-        0,
-        0,
-        0
-    )
-
-    # Título
-    pdf.setFont(
-        "Helvetica-Bold",
-        16
-    )
-
-    pdf.drawCentredString(
-        420,
-        535,
-        "RELATÓRIO EMPRESA MENSAL"
-    )
-        
-    pdf.setFont(
-        "Helvetica",
-        9
-    )
-
-    pdf.drawCentredString(
-        420,
-        520,
-        f"Período Operacional: {periodo}"
-    )
-
-    pdf.setFont(
-        "Helvetica",
-        8
-    )
-
-    pdf.drawCentredString(
-        420,
-        505,
-        f"Emitido em: {data_emissao}"
-    )    
-      
     dados = [[
         "Empresa",
         "Pass.",
+        "Pass. Equiv.",
         "Receita",
         "Viagens",
         "Distância",
@@ -3286,6 +3214,7 @@ def exportar_pdf_empresa_mensal():
         dados.append([
             str(linha["Empresa"]),
             formatar_numero(linha["Passageiros"]),
+            formatar_decimal(linha["Passageiro_Equivalente"]),
             formatar_decimal(linha["Receita"]),
             formatar_numero(linha["Viagens"]),
             formatar_decimal(linha["Distancia"]),
@@ -3295,153 +3224,104 @@ def exportar_pdf_empresa_mensal():
             formatar_decimal(linha["Receita_Viagem"]),
             formatar_decimal(linha["Km_Viagem"])
         ])
-        
+
     tabela = Table(
         dados,
         colWidths=[
-            90,   # Empresa
+            130,  # Empresa
             60,   # Pass.
+            75,   # Pass. Equiv.
             80,   # Receita
             60,   # Viagens
-            80,   # Km
+            80,   # Distância
             50,   # IPK
             70,   # Pass/Viag
             60,   # Rec/Km
             80,   # Rec/Viag
             70    # Km/Viag
-        ]
+        ],
+        repeatRows=1
     )
 
     tabela.setStyle(
         TableStyle([
             ("BACKGROUND", (0,0), (-1,0), colors.darkblue),
             ("TEXTCOLOR", (0,0), (-1,0), colors.white),
-
             ("GRID", (0,0), (-1,-1), 1, colors.black),
-
             ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"),
-
             ("FONTSIZE", (0,0), (-1,-1), 8),
-
+            ("ROWBACKGROUNDS",
+             (0,1),
+             (-1,-1),
+             [colors.whitesmoke, colors.lightgrey]),
             ("ALIGN", (0,0), (-1,-1), "CENTER")
         ])
     )
 
-    tabela.wrapOn(pdf, 0, 0)
-
-    tabela.drawOn(
-        pdf,
-        100,
-        405
+    elementos.append(
+        Spacer(1, 20)
     )
 
-    y_resumo = 325
+    elementos.append(tabela)
 
-    pdf.setStrokeColorRGB(
-        0.7,
-        0.7,
-        0.7
+    elementos.append(
+        PageBreak()
     )
 
-    pdf.rect(
-        330,      # esquerda
-        170,      # baixo
-        180,      # largura
-        180,      # altura
-        stroke=1,
-        fill=0
+    estilo_titulo = ParagraphStyle(
+        "TituloResumoEmpresaMensal",
+        fontName="Helvetica-Bold",
+        fontSize=14,
+        alignment=1
     )
 
-    pdf.setFont(
-        "Helvetica-Bold",
-        12
+    estilo_texto = ParagraphStyle(
+        "TextoResumoEmpresaMensal",
+        fontName="Helvetica",
+        fontSize=11,
+        alignment=1,
+        leading=15
     )
 
-    pdf.drawCentredString(
-        420,
-        y_resumo,
-        "RESUMO GERAL"
+    elementos.append(
+        Spacer(1, 120)
     )
 
-    y = y_resumo - 25
-
-    pdf.setFont(
-        "Helvetica",
-        10
+    elementos.append(
+        Paragraph(
+            "RESUMO GERAL",
+            estilo_titulo
+        )
     )
 
-    pdf.drawCentredString(
-        420,
-        y,
-        f"Empresas Operadas: {formatar_numero(total_empresas)}"
+    elementos.append(
+        Spacer(1, 15)
     )
 
-    y -= 15
+    texto_resumo = f"""
+    Empresas Operadas: {formatar_numero(total_empresas)}<br/>
+    Passageiros: {formatar_numero(total_pass)}<br/>
+    Passageiro Equivalente: {formatar_decimal(total_pass_equiv)}<br/>
+    Receita: R$ {formatar_decimal(total_receita)}<br/>
+    Viagens: {formatar_numero(total_viagens)}<br/>
+    Distância: {formatar_decimal(total_distancia)}<br/>
+    IPK Geral: {formatar_decimal(ipk_geral)}<br/>
+    Receita/Km Geral: {formatar_decimal(receita_km_geral)}
+    """
 
-    pdf.drawCentredString(
-        420,
-        y,
-        f"Passageiros: {formatar_numero(total_pass)}"
+    elementos.append(
+        Paragraph(
+            texto_resumo,
+            estilo_texto
+        )
     )
 
-    y -= 15
+    doc.build(
+        elementos,
+        onFirstPage=cabecalho_pdf_empresa_mensal,
+        onLaterPages=cabecalho_pdf_empresa_mensal
+    ) 
 
-    pdf.drawCentredString(
-        420,
-        y,
-        f"Receita: R$ {formatar_decimal(total_receita)}"
-    )
-
-    y -= 15
-
-    pdf.drawCentredString(
-        420,
-        y,
-        f"Viagens: {formatar_numero(total_viagens)}"
-    )
-
-    y -= 15
-
-    pdf.drawCentredString(
-        420,
-        y,
-        f"Distância: {formatar_decimal(total_distancia)}"
-    )
-
-    y -= 15
-
-    pdf.drawCentredString(
-        420,
-        y,
-        f"IPK Geral: {formatar_decimal(ipk_geral)}"
-    )
-
-    y -= 15
-
-    pdf.drawCentredString(
-        420,
-        y,
-        f"Receita/Km Geral: {formatar_decimal(receita_km_geral)}"
-    )
-
-    pdf.setFont(
-        "Helvetica",
-        8
-    )
-
-    pdf.drawRightString(
-        820,
-        20,
-        "Página 1"
-    )
-
-    pdf.save()
-
-    messagebox.showinfo(
-        "Sucesso",
-        "PDF gerado com sucesso!"
-    )
- 
 
 def cabecalho_pdf(canvas, doc):
 
@@ -3535,6 +3415,104 @@ def cabecalho_pdf(canvas, doc):
         0
     )
 
+    canvas.setFont(
+        "Helvetica",
+        8
+    )
+
+    canvas.drawRightString(
+        810,
+        20,
+        f"Página {canvas.getPageNumber()}"
+    )
+
+    canvas.restoreState()
+
+
+def cabecalho_pdf_empresa_mensal(canvas, doc):
+
+    periodo = doc.periodo
+    data_emissao = doc.data_emissao
+
+    canvas.saveState()
+
+    # Faixa azul
+    canvas.setFillColorRGB(
+        0.0,
+        0.15,
+        0.50
+    )
+
+    canvas.rect(
+        0,
+        560,
+        842,
+        35,
+        fill=1,
+        stroke=0
+    )
+
+    # SIAOF
+    canvas.setFillColorRGB(
+        1,
+        1,
+        1
+    )
+
+    canvas.setFont(
+        "Helvetica-Bold",
+        18
+    )
+
+    canvas.drawCentredString(
+        420,
+        570,
+        "SIAOF"
+    )
+
+    # Título
+    canvas.setFillColorRGB(
+        0,
+        0,
+        0
+    )
+
+    canvas.setFont(
+        "Helvetica-Bold",
+        16
+    )
+
+    canvas.drawCentredString(
+        420,
+        535,
+        "RELATÓRIO EMPRESA MENSAL"
+    )
+
+    # Período
+    canvas.setFont(
+        "Helvetica",
+        9
+    )
+
+    canvas.drawCentredString(
+        420,
+        520,
+        f"Período Operacional: {periodo}"
+    )
+
+    # Data de emissão
+    canvas.setFont(
+        "Helvetica",
+        8
+    )
+
+    canvas.drawCentredString(
+        420,
+        505,
+        f"Emitido em: {data_emissao}"
+    )
+
+    # Número da página
     canvas.setFont(
         "Helvetica",
         8
@@ -3926,9 +3904,10 @@ def exportar_pdf_veiculo_mensal():
     base = criar_base_operacional()
 
     total_pass = relatorio["Passageiros"].sum()
+    total_pass_equiv = relatorio["Passageiro_Equivalente"].sum()
     total_receita = relatorio["Receita"].sum()
     total_viagens = relatorio["Viagens"].sum()
-    total_distancia = relatorio["Distancia"].sum()
+    total_distancia = relatorio["Distância"].sum()
     total_veiculos = relatorio["Carro"].nunique()
 
     ipk_geral = round(
@@ -3974,12 +3953,19 @@ def exportar_pdf_veiculo_mensal():
 
     elementos = []
 
-    styles = getSampleStyleSheet()
+    estilo_resumo = ParagraphStyle(
+        "ResumoVeiculoMensal",
+        fontName="Helvetica",
+        fontSize=11,
+        alignment=1,
+        leading=16
+    )
 
     texto_resumo = f"""
     <b>RESUMO GERAL</b><br/><br/>
     Veículos Operados: {formatar_numero(total_veiculos)}<br/>
     Passageiros: {formatar_numero(total_pass)}<br/>
+    Passageiro Equivalente: {formatar_decimal(total_pass_equiv)}<br/>
     Receita: R$ {formatar_decimal(total_receita)}<br/>
     Viagens: {formatar_numero(total_viagens)}<br/>
     Distância: {formatar_decimal(total_distancia)}<br/>
@@ -3989,15 +3975,16 @@ def exportar_pdf_veiculo_mensal():
 
     resumo = Paragraph(
         texto_resumo,
-        styles["Normal"]
+        estilo_resumo
     )
-    
+
     dados = [[
         "Empresa",
         "Carro",
         "Linha",
         "Linhas",
         "Pass.",
+        "Pass. Equiv.",
         "Receita",
         "Viagens",
         "Distância",
@@ -4016,32 +4003,36 @@ def exportar_pdf_veiculo_mensal():
             str(linha["Linha"]),
             formatar_numero(linha["Linhas"]),
             formatar_numero(linha["Passageiros"]),
+            formatar_decimal(
+                linha["Passageiro_Equivalente"]
+            ),
             formatar_decimal(linha["Receita"]),
             formatar_numero(linha["Viagens"]),
-            formatar_decimal(linha["Distancia"]),
+            formatar_decimal(linha["Distância"]),
             formatar_decimal(linha["IPK"]),
             formatar_decimal(linha["Pass_Viagem"]),
             formatar_decimal(linha["Receita_KM"]),
             formatar_decimal(linha["Receita_Viagem"]),
             formatar_decimal(linha["Km_Viagem"])
-        ]) 
-    
+        ])
+
     tabela = Table(
         dados,
         colWidths=[
-            55,
-            45,
-            45,
-            35,
-            45,
-            60,
-            45,
-            60,
-            35,
-            50,
-            50,
-            60,
-            50
+            145,   # Empresa
+            45,    # Carro
+            45,    # Linha
+            35,    # Linhas
+            45,    # Pass.
+            65,    # Pass. Equiv.
+            60,    # Receita
+            45,    # Viagens
+            60,    # Distância
+            35,    # IPK
+            50,    # Pass/Viag
+            50,    # Rec/Km
+            60,    # Rec/Viag
+            50     # Km/Viag
         ],
         repeatRows=1
     )
@@ -4050,18 +4041,13 @@ def exportar_pdf_veiculo_mensal():
         TableStyle([
             ("BACKGROUND", (0,0), (-1,0), colors.darkblue),
             ("TEXTCOLOR", (0,0), (-1,0), colors.white),
-
             ("GRID", (0,0), (-1,-1), 1, colors.black),
-
             ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"),
-
             ("FONTSIZE", (0,0), (-1,-1), 7),
-
             ("ROWBACKGROUNDS",
              (0,1),
              (-1,-1),
              [colors.whitesmoke, colors.lightgrey]),
-
             ("ALIGN", (0,0), (-1,-1), "CENTER")
         ])
     )
@@ -4074,6 +4060,10 @@ def exportar_pdf_veiculo_mensal():
 
     elementos.append(
         PageBreak()
+    )
+
+    elementos.append(
+        Spacer(1, 60)
     )
 
     elementos.append(resumo)
