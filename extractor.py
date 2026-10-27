@@ -39,6 +39,9 @@ def normalizar_linha(valor):
     elif linha.startswith("UA"):
         linha = "A" + linha[2:]
 
+    elif linha.startswith("UC"):
+        linha = "C" + linha[2:]
+
     elif linha.startswith("UT"):
         linha = "T" + linha[2:]
 

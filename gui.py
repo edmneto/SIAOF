@@ -43,8 +43,12 @@ df_km = None
 df_viagens = None
 correcoes_km = []
 correcoes_bilhetagem = []
+correcoes_troca_veiculo = []
 tema_escuro = False
 nome_arquivo_pdf = ""
+janela_relatorio_veiculo_diario = None
+janela_relatorio_empresa_diario = None
+janela_relatorio_linha_diario = None
 
 
 def formatar_numero(valor):
@@ -92,6 +96,19 @@ def caminho_json_bilhetagem():
         pasta = os.path.dirname(os.path.abspath(__file__))
 
     return os.path.join(pasta, "correcoes_bilhetagem.json")
+
+
+def caminho_json_troca_veiculo():
+
+    if getattr(sys, "frozen", False):
+        pasta = os.path.dirname(sys.executable)
+    else:
+        pasta = os.path.dirname(os.path.abspath(__file__))
+
+    return os.path.join(
+        pasta,
+        "correcoes_troca_veiculo.json"
+    )
 
 
 def centralizar_janela(janela, largura, altura):
@@ -181,6 +198,54 @@ def carregar_correcoes_bilhetagem():
         correcoes_bilhetagem = json.load(arquivo)
 
 
+def salvar_correcoes_troca_veiculo():
+
+    with open(
+        caminho_json_troca_veiculo(),
+        "w",
+        encoding="utf-8"
+    ) as arquivo:
+
+        json.dump(
+            correcoes_troca_veiculo,
+            arquivo,
+            indent=4,
+            ensure_ascii=False
+        )
+
+
+def carregar_correcoes_troca_veiculo():
+
+    global correcoes_troca_veiculo
+
+    if not os.path.exists(
+        caminho_json_troca_veiculo()
+    ):
+
+        with open(
+            caminho_json_troca_veiculo(),
+            "w",
+            encoding="utf-8"
+        ) as arquivo:
+
+            json.dump(
+                [],
+                arquivo,
+                indent=4,
+                ensure_ascii=False
+            )
+
+    with open(
+        caminho_json_troca_veiculo(),
+        "r",
+        encoding="utf-8"
+    ) as arquivo:
+
+        correcoes_troca_veiculo = json.load(
+            arquivo
+        )
+
+
 def aplicar_correcoes_bilhetagem():
 
     global df_bilhetagem
@@ -224,8 +289,26 @@ def aplicar_correcoes_bilhetagem():
 
 
 def mostrar_texto_scroll(titulo, texto):
+
+    global janela_relatorio_veiculo_diario
+    global janela_relatorio_empresa_diario
+    global janela_relatorio_linha_diario
+
     janela_texto = tk.Toplevel()
     janela_texto.title(titulo)
+
+    if titulo in (
+        "Relatório por Veículo",
+        "Relatório Veículo Diário"
+    ):
+        janela_relatorio_veiculo_diario = janela_texto
+
+    elif titulo == "Relatório Empresa Diário":
+        janela_relatorio_empresa_diario = janela_texto
+
+    elif titulo == "Relatório Linha Diário":
+        janela_relatorio_linha_diario = janela_texto
+
 
     largura = 800
     altura = 500
@@ -261,9 +344,9 @@ def mostrar_texto_scroll(titulo, texto):
 
 def importar_bilhetagem():
     global df_bilhetagem, nome_arquivo_pdf
-    
+
     caminho = filedialog.askopenfilename(filetypes=[("PDF files", "*.pdf")])
-    
+
     if not caminho:
         return
 
@@ -288,7 +371,7 @@ def importar_bilhetagem():
     aplicar_correcoes_bilhetagem()
     atualizar_sistema()
     habilitar_botoes()
-    
+
     total_registros = len(df)
     receita_total = df["valor_total"].sum()
     total_carros = df["carro"].nunique()
@@ -305,9 +388,9 @@ def importar_bilhetagem():
         f"📊 Registros: {registros_formatados} | 🚌 Carros: {total_carros}\n"
         f"💰 Receita: R$ {receita_formatada} | 🛣️ Linhas: {total_linhas}"
     )
-    
+
     habilitar_botoes()
-    
+
     messagebox.showinfo("Sucesso", "PDF importado com sucesso!")
 
 
@@ -323,7 +406,7 @@ def importar_km():
 
     try:
         novo_df = pd.read_csv(caminho, sep=";")
-       
+
         novo_df["Veiculo_Limpo"] = (
             novo_df["Veiculo"]
             .astype(str)
@@ -452,6 +535,64 @@ def criar_base_bilhetagem():
     return base
 
 
+def aplicar_trocas_veiculo_viagens(base):
+
+    if base is None:
+        return base
+
+    if not correcoes_troca_veiculo:
+        return base
+
+    base = base.copy()
+
+    for correcao in correcoes_troca_veiculo:
+
+        data = str(correcao["data"])
+        veiculo_1 = str(correcao["veiculo_1"])
+        veiculo_2 = str(correcao["veiculo_2"])
+
+        filtro_data = (
+            base["Data"].astype(str) == data
+        )
+
+        filtro_1 = (
+            filtro_data
+            & (
+                base["Veiculo_Limpo"].astype(str)
+                == veiculo_1
+            )
+        )
+
+        filtro_2 = (
+            filtro_data
+            & (
+                base["Veiculo_Limpo"].astype(str)
+                == veiculo_2
+            )
+        )
+
+        # Usa um valor temporário para evitar
+        # que uma troca sobrescreva a outra.
+
+        base.loc[
+            filtro_1,
+            "Veiculo_Limpo"
+        ] = "__TROCA_TEMP__"
+
+        base.loc[
+            filtro_2,
+            "Veiculo_Limpo"
+        ] = veiculo_1
+
+        base.loc[
+            base["Veiculo_Limpo"].astype(str)
+            == "__TROCA_TEMP__",
+            "Veiculo_Limpo"
+        ] = veiculo_2
+
+    return base
+
+
 def criar_base_viagens():
 
     global df_viagens
@@ -461,9 +602,24 @@ def criar_base_viagens():
 
     base = df_viagens.copy()
 
-    # Junta a distância do relatório KM
+    # ==========================================
+    # APLICA TROCAS DE VEÍCULO
+    # ==========================================
+
+    base = aplicar_trocas_veiculo_viagens(base)
+
+
+    # ==========================================
+    # APLICA AS MESMAS TROCAS AO RELATÓRIO KM
+    # ==========================================
+
+    km_corrigido = aplicar_trocas_veiculo_viagens(
+        df_km
+    )
+
+    # Junta a distância usando os veículos corrigidos
     base = base.merge(
-        df_km[
+        km_corrigido[
             [
                 "Data",
                 "Veiculo_Limpo",
@@ -526,12 +682,128 @@ def criar_base_viagens():
             base.loc[mask, "Percentual"]
         )
     )
-    
+
     # Cria uma coluna para comparação
     base["Linha_Comparacao"] = (
         base["Linha"]
         .apply(normalizar_linha)
     )
+
+    print("\n===== TESTE TROCA DE VEÍCULOS =====")
+
+    for data in ["01/10/2026", "02/10/2026"]:
+
+        teste = base[
+            (base["Data"].astype(str) == data)
+            &
+            (
+                base["Veiculo_Limpo"].astype(str)
+                .isin(["300255", "300268"])
+            )
+        ]
+
+        print(f"\nDATA: {data}")
+
+        print(
+            teste[
+                [
+                    "Data",
+                    "Veiculo_Limpo",
+                    "Linha",
+                    "Total Viagens",
+                    "Total Km Executados",
+                    "Distancia",
+                    "KM Ociosa",
+                    "Distancia_Final"
+                ]
+            ].to_string(index=False)
+        )
+
+
+
+    # ==========================================
+    # DIAGNÓSTICO TEMPORÁRIO - TROCA DE VEÍCULOS
+    # ==========================================
+
+    datas_teste = ["01/10/2026", "02/10/2026"]
+    veiculos_teste = ["300255", "300268"]
+
+    print("\n========== DIAGNÓSTICO TROCA DE VEÍCULOS ==========")
+
+    for data_teste in datas_teste:
+
+        print(f"\nDATA: {data_teste}")
+
+        # 1. Viagens originais, antes da troca
+        filtro_viagens = (
+            df_viagens["Data"].astype(str).eq(data_teste)
+            & df_viagens["Veiculo_Limpo"].astype(str).isin(veiculos_teste)
+        )
+
+        print("\n--- VIAGENS ORIGINAIS (ANTES DA TROCA) ---")
+
+        print(
+            df_viagens.loc[
+                filtro_viagens,
+                [
+                    "Data",
+                    "Veículo",
+                    "Veiculo_Limpo",
+                    "Linha",
+                    "Total Viagens",
+                    "Total Km Executados"
+                ]
+            ].to_string(index=False)
+        )
+
+        # 2. KM original, antes de qualquer associação
+        filtro_km = (
+            df_km["Data"].astype(str).eq(data_teste)
+            & df_km["Veiculo_Limpo"].astype(str).isin(veiculos_teste)
+        )
+
+        print("\n--- KM ORIGINAL ---")
+
+        print(
+            df_km.loc[
+                filtro_km,
+                [
+                    "Data",
+                    "Veiculo",
+                    "Veiculo_Limpo",
+                    "Distancia",
+                    "KM Ociosa"
+                ]
+            ].to_string(index=False)
+        )
+
+        # 3. Base já processada, com a troca aplicada
+        filtro_final = (
+            base["Data"].astype(str).eq(data_teste)
+            & base["Veiculo_Limpo"].astype(str).isin(veiculos_teste)
+        )
+
+        print("\n--- BASE APÓS A TROCA E A JUNÇÃO ---")
+
+        print(
+            base.loc[
+                filtro_final,
+                [
+                    "Data",
+                    "Veiculo_Limpo",
+                    "Linha",
+                    "Total Viagens",
+                    "Total Km Executados",
+                    "Distancia",
+                    "KM Ociosa",
+                    "Distancia_Final"
+                ]
+            ].to_string(index=False)
+        )
+
+    print("\n========== FIM DO DIAGNÓSTICO ==========\n")
+
+
 
     return base
 
@@ -595,6 +867,26 @@ def conferencia_bilhetagem_viagens():
 
     somente_viagens = via_chaves - bil_chaves
 
+    # ==========================================
+    # DETALHAMENTO FINANCEIRO
+    # ==========================================
+
+    registros_somente_bilhetagem = base_bil[
+        base_bil.apply(
+            lambda linha: (
+                str(linha["data"]),
+                str(linha["carro"]),
+                str(linha["Linha_Comparacao"])
+            ) in somente_bilhetagem,
+            axis=1
+        )
+    ].copy()
+
+    receita_nao_conciliada = (
+        registros_somente_bilhetagem["valor_total"].sum()
+    )
+
+
     km_chaves = set(
         zip(
             df_km["Data"].astype(str),
@@ -610,7 +902,7 @@ def conferencia_bilhetagem_viagens():
             somente_bilhetagem_com_km.append(
                 (data, carro, linha)
             )
-            
+
     somente_bilhetagem_sem_km = []
 
     for data, carro, linha in somente_bilhetagem:
@@ -619,7 +911,7 @@ def conferencia_bilhetagem_viagens():
             somente_bilhetagem_sem_km.append(
                 (data, carro, linha)
             )
-            
+
 
     texto = ""
     texto += "RELATÓRIO BILHETAGEM X VIAGENS\n\n"
@@ -651,7 +943,39 @@ def conferencia_bilhetagem_viagens():
         f"Somente Viagens: "
         f"{len(somente_viagens)}\n"
     )
-   
+
+
+    texto += "\n"
+    texto += "FINANCEIRO DOS REGISTROS NÃO CONCILIADOS\n"
+    texto += "--------------------------------\n"
+
+    texto += (
+        f"Receita somente Bilhetagem: "
+        f"R$ {formatar_decimal(receita_nao_conciliada)}\n"
+    )
+
+
+    texto += "\n"
+    texto += "DETALHAMENTO DOS REGISTROS\n"
+    texto += "--------------------------------\n"
+
+    for _, registro in registros_somente_bilhetagem.sort_values(
+        ["data", "carro", "Linha_Comparacao"]
+    ).iterrows():
+
+        texto += (
+            f"{registro['data']} - "
+            f"Carro: {registro['carro']} - "
+            f"Linha: {registro['Linha_Comparacao']} - "
+            f"Receita: R$ {formatar_decimal(registro['valor_total'])}\n"
+        )
+
+    texto += (
+        f"\nTotal financeiro: "
+        f"R$ {formatar_decimal(receita_nao_conciliada)}\n"
+    )
+
+
     texto += "\nSOMENTE BILHETAGEM COM KM\n"
     texto += "--------------------------------\n"
 
@@ -667,8 +991,8 @@ def conferencia_bilhetagem_viagens():
     texto += (
         f"\nTotal: "
         f"{len(somente_bilhetagem_com_km)}\n"
-    )   
-  
+    )
+
     texto += "\nSOMENTE BILHETAGEM SEM KM\n"
     texto += "--------------------------------\n"
 
@@ -684,9 +1008,9 @@ def conferencia_bilhetagem_viagens():
     texto += (
         f"\nTotal: "
         f"{len(somente_bilhetagem_sem_km)}\n"
-    )    
-  
-   
+    )
+
+
     texto += "\nSOMENTE BILHETAGEM\n"
     texto += "--------------------------------\n"
 
@@ -702,8 +1026,8 @@ def conferencia_bilhetagem_viagens():
     for data, carro, linha in sorted(somente_viagens):
         texto += f"{data} - {carro} - {linha}\n"
 
-    texto += f"\nTotal: {len(somente_viagens)}\n"   
-    
+    texto += f"\nTotal: {len(somente_viagens)}\n"
+
     mostrar_texto_scroll(
         "Bilhetagem x Viagens",
         texto
@@ -726,12 +1050,12 @@ def criar_base_operacional():
         left_on=[
             "data",
             "carro",
-            "Linha_Limpa"
+            "Linha_Comparacao"
         ],
         right_on=[
             "Data",
             "Veiculo_Limpo",
-            "Linha"
+            "Linha_Comparacao"
         ],
         how="left",
         indicator=True
@@ -757,12 +1081,107 @@ def criar_base_operacional():
         how="inner"
     )
 
-    # Veículos que não entraram no merge
+    print("\n===== DIAGNÓSTICO BASE OPERACIONAL =====")
+    print("Base Bilhetagem:", len(base_bil))
+    print("Base Viagens:", len(base_via))
+    print("Após INNER MERGE:", len(df_base_operacional))
+
+    print("\nReceita Bilhetagem:",
+        base_bil["valor_total"].sum())
+
+    print("Receita após MERGE:",
+        df_base_operacional["valor_total"].sum())
+
+    print("Diferença:",
+        base_bil["valor_total"].sum()
+        - df_base_operacional["valor_total"].sum())
+
+
+    print("\n===== CHAVES DA BILHETAGEM QUE NÃO ENTRARAM =====")
+
+    chaves_bil = set(
+        zip(
+            base_bil["data"].astype(str),
+            base_bil["carro"].astype(str),
+            base_bil["Linha_Comparacao"].astype(str)
+        )
+    )
+
+    chaves_base = set(
+        zip(
+            df_base_operacional["data"].astype(str),
+            df_base_operacional["carro"].astype(str),
+            df_base_operacional["Linha_Comparacao"].astype(str)
+        )
+    )
+
+    faltantes = chaves_bil - chaves_base
+
+    for chave in sorted(faltantes):
+        print(chave)
+
+    print("TOTAL FALTANTES:", len(faltantes))
+
+
+    print("\n===== VALORES DOS REGISTROS FALTANTES =====")
+
+    total_faltante = 0
+
+    for data, carro, linha in sorted(faltantes):
+
+        registros = base_bil[
+            (base_bil["data"].astype(str) == data)
+            & (base_bil["carro"].astype(str) == carro)
+            & (base_bil["Linha_Comparacao"].astype(str) == linha)
+        ]
+
+        for _, registro in registros.iterrows():
+
+            valor = float(registro["valor_total"])
+            total_faltante += valor
+
+            print(
+                f"{data} | {carro} | {linha} | "
+                f"R$ {valor:.2f}"
+            )
+
+    print(
+        f"\nTOTAL DOS FALTANTES: R$ {total_faltante:.2f}"
+    )
+
+
+    # ==========================================
+    # APLICA CORREÇÕES MANUAIS DE KM/VIAGENS
+    # ==========================================
+
+    # 1. Primeiro, aplica as correções nos registros
+    # que JÁ estão na Base Operacional
+    for correcao in correcoes_km:
+
+        filtro = (
+            (df_base_operacional["data"].astype(str) == str(correcao["data"]))
+            &
+            (df_base_operacional["carro"].astype(str) == str(correcao["carro"]))
+            &
+            (
+                df_base_operacional["Linha_Comparacao"].astype(str).str.upper()
+                == str(correcao.get("linha", "")).upper()
+            )
+        )
+
+        df_base_operacional.loc[filtro, "Total Viagens"] = correcao["viagens"]
+        df_base_operacional.loc[filtro, "Distancia_Final"] = correcao["km"]
+
+
+    # 2. Agora identifica os registros da Bilhetagem
+    # que NÃO entraram no INNER MERGE
     nao_encontrados = comparacao[
         comparacao["_merge"] == "left_only"
     ]
 
-    # Aplica correções manuais
+
+    # 3. Para esses registros que ficaram fora,
+    # verifica se existe uma correção manual
     for _, registro in nao_encontrados.iterrows():
 
         for correcao in correcoes_km:
@@ -770,7 +1189,7 @@ def criar_base_operacional():
             if (
                 str(registro["data"]) == str(correcao["data"])
                 and str(registro["carro"]) == str(correcao["carro"])
-                and str(registro["Linha_Limpa"]).upper()
+                and str(registro["Linha_Comparacao"]).upper()
                     == str(correcao.get("linha", "")).upper()
             ):
 
@@ -789,6 +1208,7 @@ def criar_base_operacional():
 
                 break
 
+
     df_base_operacional = df_base_operacional[
         [
             "empresa",
@@ -802,7 +1222,7 @@ def criar_base_operacional():
             "Distancia_Final"
         ]
     ]
-    
+
     df_base_operacional.columns = [
         "Empresa",
         "Data",
@@ -839,9 +1259,14 @@ def criar_base_operacional():
     print(f"Receita Base Operacional: {df_base_operacional['Receita'].sum():.2f}")
 
     return df_base_operacional
-    
+
 
 def atualizar_sistema():
+
+    global janela_relatorio_veiculo_diario
+    global janela_relatorio_empresa_diario
+    global janela_relatorio_linha_diario
+
     """
     Recalcula todas as bases do sistema.
     """
@@ -849,6 +1274,21 @@ def atualizar_sistema():
     criar_base_bilhetagem()
     criar_base_viagens()
     criar_base_operacional()
+
+    if janela_relatorio_veiculo_diario is not None:
+        janela_relatorio_veiculo_diario.destroy()
+        janela_relatorio_veiculo_diario = None
+        relatorio_veiculo_diario()
+
+    if janela_relatorio_empresa_diario is not None:
+        janela_relatorio_empresa_diario.destroy()
+        janela_relatorio_empresa_diario = None
+        relatorio_empresa_diario()
+
+    if janela_relatorio_linha_diario is not None:
+        janela_relatorio_linha_diario.destroy()
+        janela_relatorio_linha_diario = None
+        relatorio_linha_diario()
 
 
 def relatorio_veiculo_diario():
@@ -1144,7 +1584,7 @@ def exportar_pdf_linha_mensal():
     doc.data_emissao = data_emissao
 
     elementos = []
-    
+
     dados = [[
         "Linha",
         "Pass.",
@@ -1282,7 +1722,7 @@ def relatorio_linha_mensal():
 
     if relatorio is None:
         return
-    
+
 
     total_pass = relatorio["Passageiros"].sum()
 
@@ -1372,7 +1812,7 @@ def relatorio_linha_mensal():
     texto += relatorio_exibicao.to_string(
         index=False
     )
-    
+
     texto += "\n\n"
 
     texto += "=" * 50 + "\n\n"
@@ -1414,7 +1854,7 @@ def relatorio_linha_mensal():
         "Relatório Linha Mensal",
         texto
     )
- 
+
 
 def gerar_relatorio_empresa_mensal():
 
@@ -1477,7 +1917,7 @@ def gerar_relatorio_empresa_mensal():
         ascending=False
     )
 
-    return relatorio    
+    return relatorio
 
 
 def relatorio_empresa_mensal():
@@ -1556,7 +1996,7 @@ def relatorio_empresa_mensal():
     relatorio["Km_Viagem"] = relatorio["Km_Viagem"].apply(
         formatar_decimal
     )
-    
+
     texto = ""
 
     texto += "RELATÓRIO EMPRESA MENSAL\n\n"
@@ -1614,8 +2054,8 @@ def relatorio_empresa_mensal():
     mostrar_texto_scroll(
         "Relatório Empresa Mensal",
         texto
-    )     
- 
+    )
+
 
 def gerar_relatorio_empresa_diario():
 
@@ -1973,8 +2413,8 @@ def relatorio_empresa_diario():
             index=False,
             col_space=12
         )
-        
-        
+
+
         texto += "\n\n"
 
         texto += "TOTAL DO DIA\n"
@@ -2324,11 +2764,11 @@ def relatorio_veiculo_diario():
 
     if relatorio is None:
         return
-        
+
     texto = ""
 
     texto += "RELATÓRIO VEÍCULO DIÁRIO\n\n"
-    
+
     for data in sorted(relatorio["Data"].unique()):
 
         texto += f"DATA: {data}\n"
@@ -2454,12 +2894,12 @@ def relatorio_veiculo_diario():
         )
 
         texto += "\n\n"
-        
+
     mostrar_texto_scroll(
         "Relatório Veículo Diário",
         texto
-    )        
-        
+    )
+
 
 def gerar_relatorio_linha_diario():
 
@@ -2715,12 +3155,12 @@ def relatorio_linha_diario():
 
     if relatorio is None:
         return
-    
+
 
     texto = ""
 
     texto += "RELATÓRIO LINHA DIÁRIO\n\n"
-    
+
     for data in sorted(relatorio["Data"].unique()):
 
         texto += f"DATA: {data}\n"
@@ -2731,9 +3171,9 @@ def relatorio_linha_diario():
         ].copy()
 
         total_pass = df_data["Passageiros"].sum()
-        
+
         total_pass_equiv = df_data["Passageiro_Equivalente"].sum()
-        
+
         total_receita = df_data["Receita"].sum()
 
         total_viagens = df_data["Viagens"].sum()
@@ -2756,7 +3196,7 @@ def relatorio_linha_diario():
             total_receita / total_distancia,
             2
         )
-                    
+
         df_data["Passageiros"] = (
             df_data["Passageiros"]
             .apply(formatar_numero)
@@ -2869,7 +3309,7 @@ def relatorio_linha_diario():
         )
 
         texto += "\n\n"
-                                        
+
     mostrar_texto_scroll(
         "Relatório Linha Diário",
         texto
@@ -2897,7 +3337,7 @@ def gerar_relatorio_veiculo_mensal():
             "Receita": "sum",
             "Viagens": "sum",
             "Distancia": "sum"
-        })    
+        })
         )
 
     linha_principal_mensal = (
@@ -3022,7 +3462,7 @@ def relatorio_veiculo_mensal():
     receita_km_geral = round(
         total_receita / total_distancia,
         2
-    ) 
+    )
 
     relatorio_exibicao = relatorio.copy()
 
@@ -3135,7 +3575,7 @@ def relatorio_veiculo_mensal():
         texto
     )
 
- 
+
 def exportar_pdf_empresa_mensal():
 
     relatorio = gerar_relatorio_empresa_mensal()
@@ -3320,7 +3760,7 @@ def exportar_pdf_empresa_mensal():
         elementos,
         onFirstPage=cabecalho_pdf_empresa_mensal,
         onLaterPages=cabecalho_pdf_empresa_mensal
-    ) 
+    )
 
 
 def cabecalho_pdf(canvas, doc):
@@ -4074,7 +4514,7 @@ def exportar_pdf_veiculo_mensal():
         onLaterPages=cabecalho_pdf
     )
 
-    
+
 def criar_linha_principal():
 
     df = criar_base_operacional()
@@ -4141,12 +4581,12 @@ def importar_viagens():
             sep=";",
             encoding="latin1"
         )
-        
+
         # remove linhas consolidadas do período
         df_viagens = df_viagens[
             ~df_viagens["Data"].astype(str).str.contains("-")
         ].copy()
-        
+
         # converte KM para número
         df_viagens["Total Km Executados"] = (
             df_viagens["Total Km Executados"]
@@ -4177,7 +4617,7 @@ def importar_viagens():
             .astype(str)
             .str.extract(r'(\d+)')
         )
-   
+
         if df_km is not None:
 
             km_chaves = set(
@@ -4215,8 +4655,8 @@ def importar_viagens():
 
         criar_base_viagens()
         criar_base_operacional()
-        criar_linha_principal()    
-    
+        criar_linha_principal()
+
         messagebox.showinfo(
             "Sucesso",
             f"Relatório de viagens importado.\n\n"
@@ -4245,7 +4685,7 @@ def conferencia_bilhetagem_km():
         messagebox.showwarning("Aviso", "Importe os arquivos KM primeiro!")
         return
 
-    
+
     bilhetagem_chaves = set(
         zip(
             df_bilhetagem["data"].astype(str),
@@ -4266,11 +4706,11 @@ def conferencia_bilhetagem_km():
             df_viagens["Veiculo_Limpo"].astype(str)
         )
     )
-   
+
     comuns = bilhetagem_chaves.intersection(km_chaves)
     sem_km = bilhetagem_chaves - km_chaves
     sem_bilhetagem = (km_chaves.intersection(viagens_chaves) - bilhetagem_chaves)
-    
+
     correcoes_chaves = {
         (
             str(c["data"]),
@@ -4284,7 +4724,7 @@ def conferencia_bilhetagem_km():
     sem_km = sem_km - corrigidos_validos
     total_conciliado = len(comuns) + len(corrigidos_validos)
 
-  
+
     texto = ""
     texto += "RELATÓRIO DE CONFERÊNCIA BILHETAGEM X KM\n\n"
 
@@ -4396,7 +4836,7 @@ def conferencia_bilhetagem_km():
             )
 
     texto += f"\nTotal: {len(correcoes_km)}\n"
-    
+
     mostrar_texto_scroll(
         "Conferência Bilhetagem x KM",
         texto
@@ -4495,7 +4935,7 @@ def conferencia_km_viagens():
         f"Sem Viagens: "
         f"{len(sem_viagens)}\n"
     )
-    
+
     texto += "\nSEM VIAGENS\n"
     texto += "--------------------------------\n"
 
@@ -4537,8 +4977,8 @@ def conferencia_km_viagens():
         texto += "Nenhum veículo\n"
 
     texto += f"\nTotal: {len(alerta_operacional)}\n"
-    
-    
+
+
     mostrar_texto_scroll(
         "Conferência KM x Viagens",
         texto
@@ -4582,9 +5022,9 @@ def correcao_manual_km():
 
         entry_data.delete(0, tk.END)
         entry_data.insert(0, novo)
-    
+
     entry_data.bind("<KeyRelease>", formatar_data)
-    
+
     tk.Label(
         janela_correcao,
         text="Carro:"
@@ -4671,7 +5111,7 @@ def correcao_manual_km():
         "<<ComboboxSelected>>",
         carregar_correcao
     )
-    
+
     def buscar_dados():
 
         data = entry_data.get().strip()
@@ -4729,9 +5169,9 @@ def correcao_manual_km():
                 "Veículo com várias linhas",
                 "Selecione a linha que deseja corrigir."
             )
- 
 
-            
+
+
     tk.Button(
         janela_correcao,
         text="Buscar",
@@ -4833,7 +5273,9 @@ def correcao_manual_km():
             })
 
         salvar_correcoes()
-        
+
+        atualizar_sistema()
+
         messagebox.showinfo(
             "Sucesso",
             "Correção salva!"
@@ -4870,20 +5312,20 @@ def gerenciar_correcoes_km():
         750,
         550
     )
-   
+
     contador_label = tk.Label(
         janela_lista,
         text=f"Total de Correções: {len(correcoes_km)}",
         font=("Arial", 10, "bold")
     )
 
-    contador_label.pack(pady=5)   
-    
+    contador_label.pack(pady=5)
+
     def atualizar_contador():
         contador_label.config(
             text=f"Total de Correções: {len(correcoes_km)}"
         )
-        
+
     lista = tk.Listbox(
         janela_lista,
         width=90,
@@ -4933,7 +5375,7 @@ def gerenciar_correcoes_km():
     )
 
     atualizar_lista()
-    
+
     def adicionar():
 
         janela_add = tk.Toplevel()
@@ -4943,7 +5385,7 @@ def gerenciar_correcoes_km():
             janela_add,
             350,
             250
-        )   
+        )
 
         tk.Label(
             janela_add,
@@ -4974,7 +5416,7 @@ def gerenciar_correcoes_km():
         entry_carro = tk.Entry(janela_add)
         entry_carro.pack()
         entry_carro.focus()
-        
+
         tk.Label(
             janela_add,
             text="KM"
@@ -5023,11 +5465,10 @@ def gerenciar_correcoes_km():
                 correcoes_km.append(nova)
 
                 salvar_correcoes()
-
+                atualizar_sistema()
                 atualizar_lista()
-
                 atualizar_contador()
-                
+
                 messagebox.showinfo(
                     "Sucesso",
                     "Correção adicionada."
@@ -5048,12 +5489,12 @@ def gerenciar_correcoes_km():
         )
 
         btn_salvar.pack(pady=10)
-  
+
         btn_salvar.bind(
             "<Return>",
             lambda event: salvar_nova()
-        )    
-        
+        )
+
     def limpar_todas():
 
         resposta = messagebox.askyesno(
@@ -5065,11 +5506,9 @@ def gerenciar_correcoes_km():
             return
 
         correcoes_km.clear()
-
         salvar_correcoes()
-
+        atualizar_sistema()
         lista.delete(0, tk.END)
-
         atualizar_contador()
 
         messagebox.showinfo(
@@ -5077,7 +5516,7 @@ def gerenciar_correcoes_km():
             "Todas as correções foram removidas."
         )
 
-   
+
     def excluir():
 
         selecionado = lista.curselection()
@@ -5105,19 +5544,17 @@ def gerenciar_correcoes_km():
         correcao = correcoes_ordenadas[indice]
 
         correcoes_km.remove(correcao)
-
         salvar_correcoes()
-
+        atualizar_sistema()
         atualizar_lista()
-
-        atualizar_contador() 
+        atualizar_contador()
 
         messagebox.showinfo(
             "Sucesso",
             "Correção removida."
         )
 
-    
+
     def editar():
 
         selecionado = lista.curselection()
@@ -5167,7 +5604,7 @@ def gerenciar_correcoes_km():
         entry_km.pack()
         entry_km.insert(0, correcao["km"])
         entry_km.focus()
-        
+
         tk.Label(
             janela_editar,
             text="Viagens"
@@ -5190,11 +5627,10 @@ def gerenciar_correcoes_km():
                 )
 
                 salvar_correcoes()
-
+                atualizar_sistema()
                 atualizar_lista()
-
                 atualizar_contador()
-                
+
                 messagebox.showinfo(
                     "Sucesso",
                     "Correção atualizada."
@@ -5220,7 +5656,7 @@ def gerenciar_correcoes_km():
             "<Return>",
             lambda event: salvar_edicao()
         )
-        
+
     frame_botoes = tk.Frame(janela_lista)
     frame_botoes.pack(pady=10)
 
@@ -5248,7 +5684,7 @@ def gerenciar_correcoes_km():
         command=limpar_todas
     ).pack(side=tk.LEFT, padx=5)
 
-    
+
 def gerenciar_correcoes_bilhetagem():
 
     global correcoes_bilhetagem
@@ -5261,7 +5697,7 @@ def gerenciar_correcoes_bilhetagem():
         janela_lista,
         850,
         600
-    )    
+    )
 
     janela_lista.bind(
         "<Escape>",
@@ -5642,7 +6078,7 @@ def gerenciar_correcoes_bilhetagem():
             combo_data.set(
                 correcao["data"]
             )
-            
+
             atualizar_carros()
 
             if correcao["tipo"] == "veiculo":
@@ -5756,7 +6192,7 @@ def gerenciar_correcoes_bilhetagem():
                     "linha_antiga": combo_linha.get(),
                     "linha_nova": combo_nova_linha.get()
                 }
-             
+
             for c in correcoes_bilhetagem:
 
                 if c == correcao:
@@ -5767,8 +6203,8 @@ def gerenciar_correcoes_bilhetagem():
                         parent=janela_add
                     )
 
-                    return             
-                
+                    return
+
             if indice is None:
 
                 correcoes_bilhetagem.append(correcao)
@@ -5782,6 +6218,7 @@ def gerenciar_correcoes_bilhetagem():
                 mensagem = "Correção atualizada com sucesso!"
 
             salvar_correcoes_bilhetagem()
+            atualizar_sistema()
 
             messagebox.showinfo(
                 "Sucesso",
@@ -5802,7 +6239,7 @@ def gerenciar_correcoes_bilhetagem():
             command=salvar
         ).pack(
             pady=15
-        )    
+        )
 
     def editar():
 
@@ -5845,7 +6282,7 @@ def gerenciar_correcoes_bilhetagem():
                 "Selecione uma correção para excluir.",
                 parent=janela_lista
             )
-            
+
             return
 
         indice = selecionado[0]
@@ -5881,12 +6318,39 @@ def gerenciar_correcoes_bilhetagem():
         del correcoes_bilhetagem[indice]
 
         salvar_correcoes_bilhetagem()
-
+        atualizar_sistema()
         atualizar_lista(indice)
-    
+
         messagebox.showinfo(
             "Sucesso",
             "Correção excluída com sucesso.",
+            parent=janela_lista
+        )
+
+    def limpar_todas():
+
+        resposta = messagebox.askyesno(
+            "Confirmar",
+            "Deseja realmente remover TODAS as correções da bilhetagem?",
+            parent=janela_lista
+        )
+
+        if not resposta:
+            return
+
+        correcoes_bilhetagem.clear()
+
+        salvar_correcoes_bilhetagem()
+        atualizar_sistema()
+        atualizar_lista()
+
+        contador_label.config(
+            text=f"Total de Correções: {len(correcoes_bilhetagem)}"
+        )
+
+        messagebox.showinfo(
+            "Sucesso",
+            "Todas as correções da bilhetagem foram removidas.",
             parent=janela_lista
         )
 
@@ -5911,7 +6375,14 @@ def gerenciar_correcoes_bilhetagem():
         command=excluir
     ).pack(side="left", padx=5)
 
-    
+    tk.Button(
+        frame_botoes,
+        text="🧹 Limpar todas",
+        width=15,
+        command=limpar_todas
+    ).pack(side="left", padx=5)
+
+
 def exportar_excel():
     if df_bilhetagem is None:
         messagebox.showwarning("Erro", "Importe um PDF primeiro!")
@@ -5936,7 +6407,7 @@ def exportar_pdf_executivo():
         )
         return
 
-    
+
     caminho = filedialog.asksaveasfilename(
         defaultextension=".pdf",
         filetypes=[("PDF", "*.pdf")]
@@ -5974,7 +6445,7 @@ def exportar_pdf_executivo():
             "FUNCIONAL"
         ])
     ]
-    
+
     pdf = canvas.Canvas(caminho, pagesize=A4)
 
     # ==========================
@@ -6116,7 +6587,7 @@ def exportar_pdf_executivo():
     .sort_values(ascending=False)
     .reset_index()
     )
-    
+
     pdf.setFont("Helvetica-Bold", 14)
     pdf.drawString(50, 740, "TOP 10 LINHAS POR RECEITA")
 
@@ -6160,10 +6631,10 @@ def exportar_pdf_executivo():
             f"R$ {valor}"
         )
         pdf.line(50, y - 5, 550, y - 5)
-        
+
         y -= 25
-    
-    
+
+
     # ==========================
     # PÁGINA 3 - RANKING DOS CARROS
     # ==========================
@@ -6291,9 +6762,9 @@ def exportar_pdf_executivo():
         40,
         "Relatório gerado automaticamente pelo SIAOF"
     )
-    
-    
-    
+
+
+
     # =====================================================
     # PÁGINA 4 - TOP 10 MOTORISTAS POR RECEITA
     # =====================================================
@@ -6327,7 +6798,7 @@ def exportar_pdf_executivo():
     )
 
     # Ranking
-    
+
     ranking_motoristas = (
         df_bilhetagem.groupby(["motorista", "cartao_motorista"])["valor_total"]
         .sum()
@@ -6370,7 +6841,7 @@ def exportar_pdf_executivo():
         nome_motorista = (
         f"{motorista['motorista']} "
         f"({motorista['cartao_motorista']})"
-)
+        )
 
         pdf.drawString(
             110,
@@ -6407,8 +6878,8 @@ def exportar_pdf_executivo():
         40,
         "Página 4"
     )
-        
-    
+
+
     # =====================================
     # PÁGINA 5 - TIPOS DE PASSAGEM
     # =====================================
@@ -6540,8 +7011,8 @@ def exportar_pdf_executivo():
         50,
         40,
         "Página 5"
-    )    
-    
+    )
+
     # =====================================
     # PÁGINA 6 - INTEGRAÇÕES
     # =====================================
@@ -6578,7 +7049,7 @@ def exportar_pdf_executivo():
             "PASSE FACIL",
             "VALE-TRANSPORTE"
             ])
-        )   
+        )
     ]
 
     ranking_integracoes = (integracoes.groupby("tipo")["quantidade"]
@@ -6622,15 +7093,15 @@ def exportar_pdf_executivo():
 
         pdf.drawString(60, y, f"{i}º")
 
-        pdf.drawString(120, y, str(registro["tipo"]))       
-        
+        pdf.drawString(120, y, str(registro["tipo"]))
+
         pdf.drawString(430, y, qtd)
 
         pdf.line(50, y - 8, 550, y - 8)
 
         y -= 25
 
-        
+
     # TOTAL GERAL
 
     total_integracoes = ranking_integracoes["quantidade"].sum()
@@ -6662,7 +7133,7 @@ def exportar_pdf_executivo():
         40,
         "Página 6"
     )
-    
+
     # =====================================
     # PÁGINA 7 - EMPRESAS
     # =====================================
@@ -6815,10 +7286,10 @@ def exportar_pdf_executivo():
         40,
         "Página 7"
     )
-    
-    
+
+
     pdf.showPage()
-    
+
     # =====================================
     # PÁGINA 8 - EMPRESA X PASSAGEM
     # =====================================
@@ -6848,7 +7319,7 @@ def exportar_pdf_executivo():
     )
 
     y = 710
-    
+
     for empresa in df_bilhetagem["empresa"].unique():
 
         dados_empresa = df_bilhetagem[
@@ -6944,7 +7415,7 @@ def exportar_pdf_executivo():
         40,
         "Página 8"
     )
-    
+
     # =====================================
     # PÁGINA 9 - GRATUIDADES
     # =====================================
@@ -7092,7 +7563,7 @@ def exportar_pdf_executivo():
         40,
         "Página 9"
     )
-    
+
     # =====================================
     # INDICADORES GERAIS
     # =====================================
@@ -7176,7 +7647,7 @@ def exportar_pdf_executivo():
         perc_gratuidade = (total_gratuidade / passageiros_total) * 100
     else:
         ticket_medio = 0
-    
+
 
     # =====================================
     # PÁGINA 10 - DASHBOARD EXECUTIVO
@@ -7285,9 +7756,9 @@ def exportar_pdf_executivo():
     # RODAPÉ
 
     pdf.setFont("Helvetica-Oblique", 9)
-    pdf.drawString(50, 40, "Página 10")    
-   
- 
+    pdf.drawString(50, 40, "Página 10")
+
+
     # ==========================
     # FINALIZA PDF
     # ==========================
@@ -7299,7 +7770,7 @@ def exportar_pdf_executivo():
         "PDF gerado com sucesso!"
     )
 
-    
+
 def mostrar_grafico():
     if df_bilhetagem is None:
         messagebox.showwarning("Erro", "Importe um PDF primeiro!")
@@ -7723,6 +8194,675 @@ def menu_relatorios_pdf():
     ).pack(pady=3)
 
 
+def troca_veiculo_manual():
+
+    global correcoes_troca_veiculo
+
+    # ==========================================
+    # VERIFICAÇÕES
+    # ==========================================
+
+    if df_viagens is None:
+
+        messagebox.showwarning(
+            "Aviso",
+            "Importe o relatório de viagens primeiro."
+        )
+
+        return
+
+    if df_viagens.empty:
+
+        messagebox.showwarning(
+            "Aviso",
+            "Não existem dados de viagens carregados."
+        )
+
+        return
+
+    # ==========================================
+    # JANELA
+    # ==========================================
+
+    janela_troca = tk.Toplevel()
+
+    janela_troca.title(
+        "Troca de Veículo"
+    )
+
+    centralizar_janela(
+        janela_troca,
+        450,
+        400
+    )
+
+    janela_troca.bind(
+        "<Escape>",
+        lambda e: janela_troca.destroy()
+    )
+
+    # ==========================================
+    # TÍTULO
+    # ==========================================
+
+    tk.Label(
+        janela_troca,
+        text="TROCA DE VEÍCULO",
+        font=("Arial", 14, "bold")
+    ).pack(pady=15)
+
+    tk.Label(
+        janela_troca,
+        text=(
+            "Use esta função quando dois veículos "
+            "estiverem trocados no relatório de viagens."
+        ),
+        wraplength=380,
+        justify="center"
+    ).pack(pady=5)
+
+    # ==========================================
+    # DATA
+    # ==========================================
+
+    tk.Label(
+        janela_troca,
+        text="Data:"
+    ).pack(pady=(15, 5))
+
+    datas_disponiveis = sorted(
+        df_viagens["Data"]
+        .astype(str)
+        .dropna()
+        .unique()
+        .tolist()
+    )
+
+    combo_data = ttk.Combobox(
+        janela_troca,
+        values=datas_disponiveis,
+        state="readonly",
+        width=25
+    )
+
+    combo_data.pack()
+
+    if datas_disponiveis:
+        combo_data.current(0)
+
+    # ==========================================
+    # VEÍCULO 1
+    # ==========================================
+
+    tk.Label(
+        janela_troca,
+        text="Veículo 1:"
+    ).pack(pady=(15, 5))
+
+    combo_veiculo_1 = ttk.Combobox(
+        janela_troca,
+        state="readonly",
+        width=25
+    )
+
+    combo_veiculo_1.pack()
+
+    # ==========================================
+    # VEÍCULO 2
+    # ==========================================
+
+    tk.Label(
+        janela_troca,
+        text="Veículo 2:"
+    ).pack(pady=(15, 5))
+
+    combo_veiculo_2 = ttk.Combobox(
+        janela_troca,
+        state="readonly",
+        width=25
+    )
+
+    combo_veiculo_2.pack()
+
+    # ==========================================
+    # CARREGAR VEÍCULOS DA DATA
+    # ==========================================
+
+    def carregar_veiculos(event=None):
+
+        data = combo_data.get().strip()
+
+        if not data:
+            return
+
+        filtro = (
+            df_viagens["Data"]
+            .astype(str)
+            == data
+        )
+
+        veiculos = sorted(
+            df_viagens.loc[
+                filtro,
+                "Veiculo_Limpo"
+            ]
+            .astype(str)
+            .dropna()
+            .unique()
+            .tolist()
+        )
+
+        combo_veiculo_1["values"] = veiculos
+        combo_veiculo_2["values"] = veiculos
+
+        combo_veiculo_1.set("")
+        combo_veiculo_2.set("")
+
+    combo_data.bind(
+        "<<ComboboxSelected>>",
+        carregar_veiculos
+    )
+
+    # Carrega os veículos da primeira data
+    carregar_veiculos()
+
+    # ==========================================
+    # STATUS
+    # ==========================================
+
+    label_status = tk.Label(
+        janela_troca,
+        text="",
+        font=("Arial", 9)
+    )
+
+    label_status.pack(pady=10)
+
+    # ==========================================
+    # TROCAR
+    # ==========================================
+
+    def trocar():
+
+        data = combo_data.get().strip()
+
+        veiculo_1 = (
+            combo_veiculo_1
+            .get()
+            .strip()
+        )
+
+        veiculo_2 = (
+            combo_veiculo_2
+            .get()
+            .strip()
+        )
+
+        # --------------------------------------
+        # VALIDAÇÕES
+        # --------------------------------------
+
+        if not data:
+
+            messagebox.showwarning(
+                "Atenção",
+                "Selecione a data.",
+                parent=janela_troca
+            )
+
+            return
+
+        if not veiculo_1:
+
+            messagebox.showwarning(
+                "Atenção",
+                "Selecione o Veículo 1.",
+                parent=janela_troca
+            )
+
+            return
+
+        if not veiculo_2:
+
+            messagebox.showwarning(
+                "Atenção",
+                "Selecione o Veículo 2.",
+                parent=janela_troca
+            )
+
+            return
+
+        if veiculo_1 == veiculo_2:
+
+            messagebox.showwarning(
+                "Atenção",
+                "Os dois veículos precisam ser diferentes.",
+                parent=janela_troca
+            )
+
+            return
+
+        # --------------------------------------
+        # VERIFICA SE JÁ EXISTE
+        # --------------------------------------
+
+        for correcao in correcoes_troca_veiculo:
+
+            mesma_data = (
+                str(correcao["data"])
+                == str(data)
+            )
+
+            mesma_troca = (
+                (
+                    str(correcao["veiculo_1"])
+                    == str(veiculo_1)
+                    and
+                    str(correcao["veiculo_2"])
+                    == str(veiculo_2)
+                )
+                or
+                (
+                    str(correcao["veiculo_1"])
+                    == str(veiculo_2)
+                    and
+                    str(correcao["veiculo_2"])
+                    == str(veiculo_1)
+                )
+            )
+
+            if mesma_data and mesma_troca:
+
+                messagebox.showwarning(
+                    "Troca já cadastrada",
+                    (
+                        f"Já existe uma troca para esta data:\n\n"
+                        f"{veiculo_1} ↔ {veiculo_2}"
+                    ),
+                    parent=janela_troca
+                )
+
+                return
+
+        # --------------------------------------
+        # CONFIRMAÇÃO
+        # --------------------------------------
+
+        resposta = messagebox.askyesno(
+            "Confirmar Troca",
+            (
+                f"Data: {data}\n\n"
+                f"Veículo 1: {veiculo_1}\n"
+                f"Veículo 2: {veiculo_2}\n\n"
+                f"Os dados desses dois veículos serão trocados "
+                f"somente nesta data.\n\n"
+                f"Deseja continuar?"
+            ),
+            parent=janela_troca
+        )
+
+        if not resposta:
+            return
+
+        # --------------------------------------
+        # SALVA A TROCA
+        # --------------------------------------
+
+        nova_correcao = {
+
+            "data": data,
+
+            "veiculo_1": veiculo_1,
+
+            "veiculo_2": veiculo_2
+
+        }
+
+        correcoes_troca_veiculo.append(
+            nova_correcao
+        )
+
+        salvar_correcoes_troca_veiculo()
+
+        # --------------------------------------
+        # RECALCULA O SISTEMA
+        # --------------------------------------
+
+        atualizar_sistema()
+
+        # --------------------------------------
+        # MENSAGEM
+        # --------------------------------------
+
+        label_status.config(
+            text=(
+                f"Troca realizada: "
+                f"{veiculo_1} ↔ {veiculo_2}"
+            ),
+            fg="green"
+        )
+
+        messagebox.showinfo(
+            "Sucesso",
+            (
+                f"Troca cadastrada com sucesso!\n\n"
+                f"Data: {data}\n"
+                f"{veiculo_1} ↔ {veiculo_2}"
+            ),
+            parent=janela_troca
+        )
+
+        janela_troca.destroy()
+
+    # ==========================================
+    # BOTÃO
+    # ==========================================
+
+    tk.Button(
+        janela_troca,
+        text="🔄 TROCAR",
+        width=20,
+        height=2,
+        bg="#2c3e50",
+        fg="#ecf0f1",
+        font=("Arial", 11, "bold"),
+        command=trocar
+    ).pack(pady=10)
+
+
+
+def gerenciar_trocas_veiculos():
+
+    global correcoes_troca_veiculo
+
+    janela_lista = tk.Toplevel()
+    janela_lista.title("Gerenciar Trocas de Veículos")
+
+    centralizar_janela(janela_lista, 750, 450)
+
+    tk.Label(
+        janela_lista,
+        text="GERENCIAR TROCAS DE VEÍCULOS",
+        font=("Arial", 14, "bold")
+    ).pack(pady=10)
+
+    tk.Label(
+        janela_lista,
+        text="Selecione uma troca para editar ou excluir."
+    ).pack(pady=5)
+
+    lista = tk.Listbox(
+        janela_lista,
+        width=75,
+        height=14,
+        font=("Consolas", 10)
+    )
+    lista.pack(padx=15, pady=10, fill="both", expand=True)
+
+    contador = tk.Label(
+        janela_lista,
+        text=""
+    )
+    contador.pack()
+
+    def atualizar_lista():
+
+        lista.delete(0, tk.END)
+
+        for correcao in correcoes_troca_veiculo:
+
+            lista.insert(
+                tk.END,
+                f"Data: {correcao['data']} | "
+                f"{correcao['veiculo_1']} <-> "
+                f"{correcao['veiculo_2']}"
+            )
+
+        contador.config(
+            text=f"Total de trocas cadastradas: "
+                 f"{len(correcoes_troca_veiculo)}"
+        )
+
+    def obter_selecao():
+
+        selecionado = lista.curselection()
+
+        if not selecionado:
+            messagebox.showwarning(
+                "Atenção",
+                "Selecione uma troca na lista.",
+                parent=janela_lista
+            )
+            return None
+
+        return selecionado[0]
+
+    def editar():
+
+        indice = obter_selecao()
+
+        if indice is None:
+            return
+
+        correcao = correcoes_troca_veiculo[indice]
+
+        janela_edicao = tk.Toplevel(janela_lista)
+        janela_edicao.title("Editar Troca de Veículos")
+
+        centralizar_janela(janela_edicao, 400, 320)
+
+        tk.Label(
+            janela_edicao,
+            text="Data:"
+        ).pack(pady=(15, 5))
+
+        datas = []
+
+        if df_viagens is not None and not df_viagens.empty:
+            datas = sorted(
+                df_viagens["Data"]
+                .dropna()
+                .astype(str)
+                .unique()
+                .tolist()
+            )
+
+        if correcao["data"] not in datas:
+            datas.append(correcao["data"])
+
+        combo_data = ttk.Combobox(
+            janela_edicao,
+            values=datas,
+            width=25
+        )
+        combo_data.pack()
+        combo_data.set(correcao["data"])
+
+        tk.Label(
+            janela_edicao,
+            text="Veículo 1:"
+        ).pack(pady=(10, 5))
+
+        campo_1 = ttk.Entry(
+            janela_edicao,
+            width=28
+        )
+        campo_1.pack()
+        campo_1.insert(0, str(correcao["veiculo_1"]))
+
+        tk.Label(
+            janela_edicao,
+            text="Veículo 2:"
+        ).pack(pady=(10, 5))
+
+        campo_2 = ttk.Entry(
+            janela_edicao,
+            width=28
+        )
+        campo_2.pack()
+        campo_2.insert(0, str(correcao["veiculo_2"]))
+
+        def salvar_edicao():
+
+            data = combo_data.get().strip()
+            veiculo_1 = campo_1.get().strip()
+            veiculo_2 = campo_2.get().strip()
+
+            if not data or not veiculo_1 or not veiculo_2:
+                messagebox.showwarning(
+                    "Atenção",
+                    "Preencha a data e os dois veículos.",
+                    parent=janela_edicao
+                )
+                return
+
+            if veiculo_1 == veiculo_2:
+                messagebox.showwarning(
+                    "Atenção",
+                    "Os veículos precisam ser diferentes.",
+                    parent=janela_edicao
+                )
+                return
+
+            for i, outra in enumerate(correcoes_troca_veiculo):
+
+                if i == indice:
+                    continue
+
+                mesma_data = str(outra["data"]) == data
+
+                mesma_troca = (
+                    {
+                        str(outra["veiculo_1"]),
+                        str(outra["veiculo_2"])
+                    }
+                    == {veiculo_1, veiculo_2}
+                )
+
+                if mesma_data and mesma_troca:
+                    messagebox.showwarning(
+                        "Atenção",
+                        "Essa troca já está cadastrada.",
+                        parent=janela_edicao
+                    )
+                    return
+
+            confirmar = messagebox.askyesno(
+                "Confirmar alteração",
+                f"Data: {data}\n"
+                f"Veículos: {veiculo_1} <-> {veiculo_2}\n\n"
+                "Deseja salvar essa alteração?",
+                parent=janela_edicao
+            )
+
+            if not confirmar:
+                return
+
+            correcoes_troca_veiculo[indice] = {
+                "data": data,
+                "veiculo_1": veiculo_1,
+                "veiculo_2": veiculo_2
+            }
+
+            try:
+                salvar_correcoes_troca_veiculo()
+            except Exception as erro:
+                messagebox.showerror(
+                    "Erro ao salvar",
+                    str(erro),
+                    parent=janela_edicao
+                )
+                return
+
+            atualizar_lista()
+            janela_edicao.destroy()
+            atualizar_sistema()
+
+            messagebox.showinfo(
+                "Sucesso",
+                "Troca atualizada com sucesso!",
+                parent=janela_lista
+            )
+
+        tk.Button(
+            janela_edicao,
+            text="Salvar Alterações",
+            width=22,
+            command=salvar_edicao
+        ).pack(pady=15)
+
+    def excluir():
+
+        indice = obter_selecao()
+
+        if indice is None:
+            return
+
+        correcao = correcoes_troca_veiculo[indice]
+
+        confirmar = messagebox.askyesno(
+            "Confirmar exclusão",
+            f"Excluir a troca de {correcao['data']}?\n\n"
+            f"{correcao['veiculo_1']} <-> "
+            f"{correcao['veiculo_2']}\n\n"
+            "O sistema será recalculado após a exclusão.",
+            parent=janela_lista
+        )
+
+        if not confirmar:
+            return
+
+        removida = correcoes_troca_veiculo.pop(indice)
+
+        try:
+            salvar_correcoes_troca_veiculo()
+        except Exception as erro:
+            correcoes_troca_veiculo.insert(indice, removida)
+
+            messagebox.showerror(
+                "Erro ao salvar",
+                str(erro),
+                parent=janela_lista
+            )
+            return
+
+        atualizar_lista()
+        atualizar_sistema()
+
+        messagebox.showinfo(
+            "Sucesso",
+            "Troca excluída com sucesso!",
+            parent=janela_lista
+        )
+
+    frame_botoes = tk.Frame(janela_lista)
+    frame_botoes.pack(pady=10)
+
+    tk.Button(
+        frame_botoes,
+        text="Editar Troca",
+        width=18,
+        command=editar
+    ).pack(side="left", padx=5)
+
+    tk.Button(
+        frame_botoes,
+        text="Excluir Troca",
+        width=18,
+        command=excluir
+    ).pack(side="left", padx=5)
+
+    tk.Button(
+        frame_botoes,
+        text="Fechar",
+        width=12,
+        command=janela_lista.destroy
+    ).pack(side="left", padx=5)
+
+    atualizar_lista()
+
+
+
 def menu_conferencias():
 
     janela_conf = tk.Toplevel()
@@ -7756,6 +8896,18 @@ def menu_conferencias():
     criar_botao(
         "🛠 Correção Manual KM",
         correcao_manual_km,
+        parent=janela_conf
+    ).pack(pady=3)
+
+    criar_botao(
+        "🔄 Troca de Veículo",
+        troca_veiculo_manual,
+        parent=janela_conf
+    ).pack(pady=3)
+
+    criar_botao(
+        "📋 Gerenciar Trocas de Veículos",
+        gerenciar_trocas_veiculos,
         parent=janela_conf
     ).pack(pady=3)
 
@@ -7855,7 +9007,7 @@ def criar_botao(texto, comando, habilitado=True, parent=None):
         )
 
     botoes_sistema.append(botao)
-    
+
     return botao
 
 
@@ -7901,5 +9053,6 @@ criar_botao("❌ Sair", janela.quit).pack(pady=5)
 
 carregar_correcoes()
 carregar_correcoes_bilhetagem()
+carregar_correcoes_troca_veiculo()
 
 janela.mainloop()
