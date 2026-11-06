@@ -8872,7 +8872,7 @@ def menu_conferencias():
     )
 
     janela_conf.geometry(
-        "350x300"
+        "350x430"
     )
 
     criar_botao(
@@ -8924,6 +8924,1646 @@ def menu_conferencias():
     ).pack(pady=3)
 
 
+
+def analise_aplicacoes_gui():
+
+    global df_bilhetagem
+
+    # ==========================================
+    # VERIFICAR SE EXISTEM DADOS
+    # ==========================================
+
+    if df_bilhetagem is None or df_bilhetagem.empty:
+
+        messagebox.showwarning(
+            "Atenção",
+            "Importe o arquivo de bilhetagem primeiro."
+        )
+
+        return
+
+    colunas_obrigatorias = [
+        "data",
+        "carro",
+        "linha",
+        "motorista",
+        "cartao_motorista",
+        "tipo",
+        "quantidade",
+        "valor_total",
+        "unidade",
+        "empresa"
+    ]
+
+    colunas_faltantes = [
+        coluna
+        for coluna in colunas_obrigatorias
+        if coluna not in df_bilhetagem.columns
+    ]
+
+    if colunas_faltantes:
+
+        messagebox.showerror(
+            "Erro na estrutura dos dados",
+            "Estão faltando as seguintes colunas:\n\n"
+            + ", ".join(colunas_faltantes)
+        )
+
+        return
+
+    # ==========================================
+    # PREPARAR DADOS
+    # ==========================================
+
+    df = df_bilhetagem.copy()
+
+    # Padronizar empresa 302 como empresa 300
+    df["empresa"] = (
+        df["empresa"]
+        .fillna("")
+        .astype(str)
+        .str.replace(
+            r"^\s*302(?=\s*-|\s*$)",
+            "300",
+            regex=True
+        )
+    )
+
+    df["quantidade"] = pd.to_numeric(
+        df["quantidade"],
+        errors="coerce"
+    ).fillna(0)
+
+    df["valor_total"] = pd.to_numeric(
+        df["valor_total"],
+        errors="coerce"
+    ).fillna(0)
+
+    df["cartao_motorista"] = (
+        df["cartao_motorista"]
+        .fillna("")
+        .astype(str)
+        .str.strip()
+    )
+
+    df["motorista"] = (
+        df["motorista"]
+        .fillna("NÃO IDENTIFICADO")
+        .astype(str)
+        .str.strip()
+    )
+
+    # ==========================================
+    # IDENTIFICAR MOTORISTAS PELO CARTÃO
+    # ==========================================
+
+    motoristas = df[
+        df["cartao_motorista"] != ""
+    ]["cartao_motorista"].nunique()
+
+    total_registros = len(df)
+
+    total_validacoes = df["quantidade"].sum()
+
+    total_receita = df["valor_total"].sum()
+
+    # ==========================================
+    # CRIAR JANELA
+    # ==========================================
+
+    janela = tk.Toplevel()
+
+    janela.title(
+        "Análise de Aplicações da Bilhetagem"
+    )
+
+    centralizar_janela(
+        janela,
+        1100,
+        650
+    )
+
+    janela.bind(
+        "<Escape>",
+        lambda e: janela.destroy()
+    )
+
+    # ==========================================
+    # TÍTULO
+    # ==========================================
+
+    tk.Label(
+        janela,
+        text="ANÁLISE DE APLICAÇÕES",
+        font=("Arial", 18, "bold")
+    ).pack(pady=15)
+
+    tk.Label(
+        janela,
+        text=(
+            "Análise baseada exclusivamente nos dados "
+            "de bilhetagem importados."
+        ),
+        font=("Arial", 10)
+    ).pack(pady=5)
+
+    # ==========================================
+    # RESUMO DA BASE
+    # ==========================================
+
+    frame_resumo = tk.LabelFrame(
+        janela,
+        text="Resumo da Base Importada",
+        padx=20,
+        pady=15
+    )
+
+    frame_resumo.pack(
+        fill="x",
+        padx=20,
+        pady=15
+    )
+
+    informacoes = [
+        ("Registros:", formatar_numero(total_registros)),
+        ("Validações:", formatar_numero(total_validacoes)),
+        ("Receita:", f"R$ {formatar_decimal(total_receita)}"),
+        ("Cartões identificados:", formatar_numero(motoristas))
+    ]
+
+    for titulo, valor in informacoes:
+
+        tk.Label(
+            frame_resumo,
+            text=titulo,
+            font=("Arial", 11, "bold")
+        ).pack(anchor="w", pady=3)
+
+        tk.Label(
+            frame_resumo,
+            text=valor,
+            font=("Arial", 11)
+        ).pack(anchor="w", pady=3)
+
+
+    # ==========================================
+    # CLASSIFICAR APLICAÇÕES
+    # ==========================================
+
+    import unicodedata
+
+    def normalizar_tipo(valor):
+
+        texto = str(valor).upper().strip()
+
+        texto = unicodedata.normalize(
+            "NFKD",
+            texto
+        )
+
+        texto = texto.replace("-", " ")
+
+        texto = "".join(
+            caractere
+            for caractere in texto
+            if not unicodedata.combining(caractere)
+        )
+
+        return " ".join(texto.split())
+
+    df["tipo_normalizado"] = (
+        df["tipo"].apply(normalizar_tipo)
+    )
+
+    df["unidade"] = pd.to_numeric(
+        df["unidade"],
+        errors="coerce"
+    ).fillna(0)
+
+    integracoes = [
+        "ESTUDANTES",
+        "PASSE FACIL",
+        "VALE TRANSPORTE"
+    ]
+
+    gratuidades = [
+        "IDOSO",
+        "PCD",
+        "FUNCIONAL"
+    ]
+
+    def classificar_aplicacao(linha):
+
+        tipo = linha["tipo_normalizado"]
+        unidade = linha["unidade"]
+
+        if tipo in gratuidades:
+            return "GRATUIDADE"
+
+        if unidade == 0 and tipo in integracoes:
+            return "INTEGRACAO"
+
+        if unidade > 0:
+            return "PAGANTE"
+
+        return "NAO IDENTIFICADO"
+
+    df["classificacao"] = df.apply(
+        classificar_aplicacao,
+        axis=1
+    )
+
+    # ==========================================
+    # AGRUPAR APLICAÇÕES
+    # ==========================================
+
+    resumo = (
+        df.groupby(
+            [
+                "tipo_normalizado",
+                "unidade",
+                "classificacao"
+            ],
+            dropna=False
+        )
+        .agg(
+            quantidade=("quantidade", "sum"),
+            receita=("valor_total", "sum")
+        )
+        .reset_index()
+    )
+
+    resumo["percentual"] = (
+        resumo["quantidade"]
+        / total_validacoes
+        * 100
+        if total_validacoes > 0
+        else 0
+    )
+
+    resumo["media"] = (
+        resumo["receita"]
+        / resumo["quantidade"].replace(0, pd.NA)
+    ).fillna(0)
+
+    resumo = resumo.sort_values(
+        ["classificacao", "tipo_normalizado", "unidade"]
+    )
+
+    # ==========================================
+    # TABELA DE APLICAÇÕES
+    # ==========================================
+
+    frame_tabela = tk.LabelFrame(
+        janela,
+        text="Aplicações por Tipo e Tarifa",
+        padx=10,
+        pady=10
+    )
+
+    frame_tabela.pack(
+        fill="both",
+        expand=True,
+        padx=20,
+        pady=10
+    )
+
+    colunas = (
+        "tipo",
+        "classificacao",
+        "unidade",
+        "quantidade",
+        "percentual",
+        "receita",
+        "media"
+    )
+
+    tabela = ttk.Treeview(
+        frame_tabela,
+        columns=colunas,
+        show="headings",
+        height=12
+    )
+
+    cabecalhos = {
+        "tipo": "APLICAÇÃO",
+        "classificacao": "CLASSIFICAÇÃO",
+        "unidade": "TARIFA",
+        "quantidade": "VALIDAÇÕES",
+        "percentual": "%",
+        "receita": "RECEITA",
+        "media": "MÉDIA"
+    }
+
+    larguras = {
+        "tipo": 190,
+        "classificacao": 150,
+        "unidade": 100,
+        "quantidade": 110,
+        "percentual": 90,
+        "receita": 130,
+        "media": 110
+    }
+
+    for coluna in colunas:
+
+        tabela.heading(
+            coluna,
+            text=cabecalhos[coluna]
+        )
+
+        tabela.column(
+            coluna,
+            width=larguras[coluna],
+            anchor="center"
+        )
+
+    tabela.pack(
+        side="left",
+        fill="both",
+        expand=True
+    )
+
+    barra = ttk.Scrollbar(
+        frame_tabela,
+        orient="vertical",
+        command=tabela.yview
+    )
+
+    barra.pack(
+        side="right",
+        fill="y"
+    )
+
+    tabela.configure(
+        yscrollcommand=barra.set
+    )
+
+    # ==========================================
+    # PREENCHER TABELA
+    # ==========================================
+
+    for _, registro in resumo.iterrows():
+
+        tabela.insert(
+            "",
+            "end",
+            values=(
+                registro["tipo_normalizado"],
+                registro["classificacao"],
+                f"R$ {formatar_decimal(registro['unidade'])}",
+                formatar_numero(registro["quantidade"]),
+                f"{registro['percentual']:.2f}%".replace(".", ","),
+                f"R$ {formatar_decimal(registro['receita'])}",
+                f"R$ {formatar_decimal(registro['media'])}"
+            )
+        )
+
+
+    # ==========================================
+    # ANÁLISE INDIVIDUAL DOS MOTORISTAS
+    # ==========================================
+
+    def abrir_analise_motoristas():
+
+        # Considerar somente cartões identificados
+        base_motoristas = df[
+            df["cartao_motorista"].astype(str).str.strip() != ""
+        ].copy()
+
+        if base_motoristas.empty:
+
+            messagebox.showwarning(
+                "Atenção",
+                "Não existem cartões de motoristas identificados.",
+                parent=janela
+            )
+
+            return
+
+        # Criar janela
+        janela_motoristas = tk.Toplevel(janela)
+
+        janela_motoristas.title(
+            "Análise Individual dos Motoristas"
+        )
+
+        centralizar_janela(
+            janela_motoristas,
+            1250,
+            800
+        )
+
+        # Título
+        tk.Label(
+            janela_motoristas,
+            text="ANÁLISE INDIVIDUAL DOS MOTORISTAS",
+            font=("Arial", 16, "bold")
+        ).pack(pady=12)
+
+        tk.Label(
+            janela_motoristas,
+            text=(
+                "Selecione um cartão para visualizar "
+                "as aplicações realizadas pelo motorista."
+            )
+        ).pack(pady=5)
+
+        # ======================================
+        # FILTROS DA ANÁLISE
+        # ======================================
+
+
+        # ======================================
+        # MÁSCARA AUTOMÁTICA DE DATA
+        # ======================================
+
+        def mascara_data(event):
+
+            campo = event.widget
+
+            # Posição anterior do cursor
+            posicao = campo.index(tk.INSERT)
+
+            texto_anterior = campo.get()
+
+            # Contar os números antes do cursor
+            numeros_antes = sum(
+                caractere.isdigit()
+                for caractere in texto_anterior[:posicao]
+            )
+
+            # Manter somente números, no máximo 8
+            numeros = "".join(
+                caractere
+                for caractere in texto_anterior
+                if caractere in "0123456789"
+            )[:8]
+
+            # Inserir barras automaticamente
+            if len(numeros) > 4:
+                texto = (
+                    numeros[:2] + "/" +
+                    numeros[2:4] + "/" +
+                    numeros[4:]
+                )
+            elif len(numeros) > 2:
+                texto = numeros[:2] + "/" + numeros[2:]
+            else:
+                texto = numeros
+
+            # Atualizar somente quando necessário
+            if campo.get() != texto:
+                campo.delete(0, tk.END)
+                campo.insert(0, texto)
+
+            # Reposicionar cursor
+            nova_posicao = numeros_antes
+
+            if numeros_antes > 2:
+                nova_posicao += 1
+
+            if numeros_antes > 4:
+                nova_posicao += 1
+
+            campo.icursor(
+                min(nova_posicao, len(texto))
+            )
+
+
+        frame_filtros = tk.LabelFrame(
+            janela_motoristas,
+            text="Filtros da Análise",
+            padx=10,
+            pady=8
+        )
+
+        frame_filtros.pack(
+            fill="x",
+            padx=15,
+            pady=8
+        )
+
+        # Empresa
+        tk.Label(
+            frame_filtros,
+            text="Empresa:"
+        ).grid(row=0, column=0, padx=5, pady=5)
+
+        empresa_var = tk.StringVar(
+            value="TODAS"
+        )
+
+        combo_empresa = ttk.Combobox(
+            frame_filtros,
+            textvariable=empresa_var,
+            values=[
+                "TODAS",
+                "12",
+                "24",
+                "300"
+            ],
+            state="readonly",
+            width=15
+        )
+
+        combo_empresa.grid(
+            row=0,
+            column=1,
+            padx=5,
+            pady=5
+        )
+
+        # Data inicial
+        tk.Label(
+            frame_filtros,
+            text="Data inicial:"
+        ).grid(row=0, column=2, padx=5, pady=5)
+
+        data_inicial_var = tk.StringVar()
+
+        entrada_data_inicial = tk.Entry(
+            frame_filtros,
+            textvariable=data_inicial_var,
+            width=13
+        )
+
+        entrada_data_inicial.grid(
+            row=0,
+            column=3,
+            padx=5,
+            pady=5
+        )
+
+        entrada_data_inicial.bind(
+            "<KeyRelease>",
+            mascara_data
+        )
+
+        # Data final
+        tk.Label(
+            frame_filtros,
+            text="Data final:"
+        ).grid(row=0, column=4, padx=5, pady=5)
+
+        data_final_var = tk.StringVar()
+
+        entrada_data_final = tk.Entry(
+            frame_filtros,
+            textvariable=data_final_var,
+            width=13
+        )
+
+        entrada_data_final.grid(
+            row=0,
+            column=5,
+            padx=5,
+            pady=5
+        )
+
+        entrada_data_final.bind(
+            "<KeyRelease>",
+            mascara_data
+        )
+
+        # ======================================
+        # TABELA DE MOTORISTAS
+        # ======================================
+
+        frame_lista = tk.LabelFrame(
+            janela_motoristas,
+            text="Motoristas por Código de Cartão",
+            padx=10,
+            pady=10
+        )
+
+        frame_lista.pack(
+            fill="both",
+            expand=False,
+            padx=15,
+            pady=5
+        )
+
+        colunas_motoristas = (
+            "cartao",
+            "motorista",
+            "validacoes",
+            "receita",
+            "linhas",
+            "veiculos"
+        )
+
+        lista = ttk.Treeview(
+            frame_lista,
+            columns=colunas_motoristas,
+            show="headings",
+            height=9
+        )
+
+        cabecalhos_motoristas = {
+            "cartao": "CÓDIGO DO CARTÃO",
+            "motorista": "MOTORISTA",
+            "validacoes": "VALIDAÇÕES",
+            "receita": "RECEITA",
+            "linhas": "LINHAS",
+            "veiculos": "VEÍCULOS"
+        }
+
+        larguras_motoristas = {
+            "cartao": 150,
+            "motorista": 300,
+            "validacoes": 130,
+            "receita": 150,
+            "linhas": 100,
+            "veiculos": 100
+        }
+
+        for coluna in colunas_motoristas:
+
+            lista.heading(
+                coluna,
+                text=cabecalhos_motoristas[coluna]
+            )
+
+            lista.column(
+                coluna,
+                width=larguras_motoristas[coluna],
+                anchor="center"
+            )
+
+        lista.pack(
+            side="left",
+            fill="both",
+            expand=True
+        )
+
+        barra_lista = ttk.Scrollbar(
+            frame_lista,
+            orient="vertical",
+            command=lista.yview
+        )
+
+        barra_lista.pack(
+            side="right",
+            fill="y"
+        )
+
+        lista.configure(
+            yscrollcommand=barra_lista.set
+        )
+
+
+        # ======================================
+        # APLICAR FILTROS DA ANÁLISE
+        # ======================================
+
+        base_motoristas_completa = base_motoristas.copy()
+
+        def aplicar_filtros():
+
+            nonlocal base_motoristas
+
+            dados_filtrados = base_motoristas_completa.copy()
+
+            # Normalizar códigos das empresas
+            codigos_empresa = (
+                dados_filtrados["empresa"]
+                .astype(str)
+                .str.extract(r"^\s*(\d+)")[0]
+                .replace({"302": "300"})
+            )
+
+            dados_filtrados["empresa"] = (
+                dados_filtrados["empresa"]
+                .astype(str)
+                .str.replace(
+                    r"^\s*302(?=\s*-|\s*$)",
+                    "300",
+                    regex=True
+                )
+            )
+
+            empresa_selecionada = empresa_var.get()
+
+            if empresa_selecionada != "TODAS":
+
+                dados_filtrados = dados_filtrados[
+                    codigos_empresa == empresa_selecionada
+                ].copy()
+
+            # Filtrar período
+            data_inicial = data_inicial_var.get().strip()
+            data_final = data_final_var.get().strip()
+
+            if data_inicial:
+                inicio = pd.to_datetime(
+                    data_inicial,
+                    format="%d/%m/%Y",
+                    errors="coerce"
+                )
+
+                if pd.isna(inicio):
+                    messagebox.showwarning(
+                        "Data inválida",
+                        "Informe a data inicial no formato dd/mm/aaaa.",
+                        parent=janela_motoristas
+                    )
+                    return
+
+            else:
+                inicio = None
+
+            if data_final:
+                fim = pd.to_datetime(
+                    data_final,
+                    format="%d/%m/%Y",
+                    errors="coerce"
+                )
+
+                if pd.isna(fim):
+                    messagebox.showwarning(
+                        "Data inválida",
+                        "Informe a data final no formato dd/mm/aaaa.",
+                        parent=janela_motoristas
+                    )
+                    return
+
+            else:
+                fim = None
+
+            if inicio is not None and fim is not None and inicio > fim:
+                messagebox.showwarning(
+                    "Período inválido",
+                    "A data inicial não pode ser posterior à data final.",
+                    parent=janela_motoristas
+                )
+                return
+
+            datas_base = pd.to_datetime(
+                dados_filtrados["data"],
+                dayfirst=True,
+                errors="coerce"
+            )
+
+            if inicio is not None:
+                dados_filtrados = dados_filtrados[
+                    datas_base >= inicio
+                ].copy()
+
+                datas_base = pd.to_datetime(
+                    dados_filtrados["data"],
+                    dayfirst=True,
+                    errors="coerce"
+                )
+
+            if fim is not None:
+                dados_filtrados = dados_filtrados[
+                    datas_base <= fim
+                ].copy()
+
+            # Atualizar base utilizada pelas outras tabelas
+            base_motoristas = dados_filtrados.copy()
+
+            # Limpar lista anterior
+            for item in lista.get_children():
+                lista.delete(item)
+
+            # Limpar detalhes anteriores
+            for item in detalhe.get_children():
+                detalhe.delete(item)
+
+            for item in historico.get_children():
+                historico.delete(item)
+
+            # Limpar cabeçalho do motorista anterior
+            label_motorista.config(
+                text="Selecione um motorista na tabela acima."
+            )
+
+            # Calcular resumo com os dados filtrados
+            if base_motoristas.empty:
+                messagebox.showinfo(
+                    "Consulta",
+                    "Nenhum registro encontrado para os filtros informados.",
+                    parent=janela_motoristas
+                )
+                return
+
+            resumo_motoristas = (
+                base_motoristas.groupby("cartao_motorista")
+                .agg(
+                    motorista=("motorista", "first"),
+                    validacoes=("quantidade", "sum"),
+                    receita=("valor_total", "sum"),
+                    linhas=("linha", "nunique"),
+                    veiculos=("carro", "nunique")
+                )
+                .reset_index()
+                .sort_values(
+                    "validacoes",
+                    ascending=False
+                )
+            )
+
+            # Preencher lista atualizada
+            for _, registro in resumo_motoristas.iterrows():
+
+                cartao = str(registro["cartao_motorista"])
+
+                lista.insert(
+                    "",
+                    "end",
+                    iid=cartao,
+                    values=(
+                        cartao,
+                        registro["motorista"],
+                        formatar_numero(registro["validacoes"]),
+                        f"R$ {formatar_decimal(registro['receita'])}",
+                        int(registro["linhas"]),
+                        int(registro["veiculos"])
+                    )
+                )
+
+        # Botão para executar a pesquisa
+        tk.Button(
+            frame_filtros,
+            text="Aplicar Filtros",
+            command=aplicar_filtros,
+            width=18
+        ).grid(
+            row=1,
+            column=0,
+            columnspan=6,
+            pady=8
+        )
+
+        # ======================================
+        # DETALHAMENTO DAS APLICAÇÕES
+        # ======================================
+
+        frame_detalhe = tk.LabelFrame(
+            janela_motoristas,
+            text="Aplicações do Motorista Selecionado",
+            padx=10,
+            pady=10
+        )
+
+        frame_detalhe.pack(
+            fill="both",
+            expand=False,
+            padx=15,
+            pady=5
+        )
+
+        label_motorista = tk.Label(
+            frame_detalhe,
+            text="Selecione um motorista na tabela acima.",
+            font=("Arial", 11, "bold")
+        )
+
+        label_motorista.pack(pady=5)
+
+        colunas_aplicacoes = (
+            "aplicacao",
+            "classificacao",
+            "tarifa",
+            "quantidade",
+            "percentual",
+            "receita"
+        )
+
+        detalhe = ttk.Treeview(
+            frame_detalhe,
+            columns=colunas_aplicacoes,
+            show="headings",
+            height=7
+        )
+
+        cabecalhos_aplicacoes = {
+            "aplicacao": "APLICAÇÃO",
+            "classificacao": "CLASSIFICAÇÃO",
+            "tarifa": "TARIFA",
+            "quantidade": "VALIDAÇÕES",
+            "percentual": "%",
+            "receita": "RECEITA"
+        }
+
+        larguras_aplicacoes = {
+            "aplicacao": 200,
+            "classificacao": 160,
+            "tarifa": 120,
+            "quantidade": 130,
+            "percentual": 100,
+            "receita": 150
+        }
+
+        for coluna in colunas_aplicacoes:
+
+            detalhe.heading(
+                coluna,
+                text=cabecalhos_aplicacoes[coluna]
+            )
+
+            detalhe.column(
+                coluna,
+                width=larguras_aplicacoes[coluna],
+                anchor="center"
+            )
+
+        detalhe.pack(
+            fill="both",
+            expand=True
+        )
+
+
+        # ======================================
+        # HISTÓRICO OPERACIONAL
+        # ======================================
+
+        frame_historico = tk.LabelFrame(
+            janela_motoristas,
+            text="Histórico Operacional do Motorista",
+            padx=10,
+            pady=10
+        )
+
+        # Cabeçalho do histórico e botão de exportação
+        frame_cabecalho_historico = tk.Frame(
+            frame_historico
+        )
+
+        frame_cabecalho_historico.pack(
+            fill="x",
+            pady=(0, 5)
+        )
+
+        tk.Button(
+            frame_cabecalho_historico,
+            text="📊 Exportar Análise para Excel",
+            width=28,
+            command=lambda: exportar_analise_excel()
+        ).pack(side="right")
+
+        frame_historico.pack(
+            fill="both",
+            expand=True,
+            padx=15,
+            pady=5
+        )
+
+        colunas_historico = (
+            "data",
+            "empresa",
+            "linha",
+            "veiculo",
+            "aplicacoes",
+            "validacoes",
+            "receita"
+        )
+
+        historico = ttk.Treeview(
+            frame_historico,
+            columns=colunas_historico,
+            show="headings",
+            height=6
+        )
+
+        cabecalhos_historico = {
+            "data": "DATA",
+            "empresa": "EMPRESA",
+            "linha": "LINHA",
+            "veiculo": "VEÍCULO",
+            "aplicacoes": "APLICAÇÕES",
+            "validacoes": "VALIDAÇÕES",
+            "receita": "RECEITA"
+        }
+
+        larguras_historico = {
+            "data": 100,
+            "empresa": 160,
+            "linha": 110,
+            "veiculo": 100,
+            "aplicacoes": 300,
+            "validacoes": 110,
+            "receita": 120
+        }
+
+        for coluna in colunas_historico:
+
+            historico.heading(
+                coluna,
+                text=cabecalhos_historico[coluna]
+            )
+
+            historico.column(
+                coluna,
+                width=larguras_historico[coluna],
+                anchor="center"
+            )
+
+        historico.pack(
+            side="left",
+            fill="both",
+            expand=True
+        )
+
+        barra_historico = ttk.Scrollbar(
+            frame_historico,
+            orient="vertical",
+            command=historico.yview
+        )
+
+        barra_historico.pack(
+            side="right",
+            fill="y"
+        )
+
+        historico.configure(
+            yscrollcommand=barra_historico.set
+        )
+
+        # ======================================
+        # SELECIONAR MOTORISTA
+        # ======================================
+
+        def selecionar_motorista(event=None):
+
+            selecionados = lista.selection()
+
+            if not selecionados:
+                return
+
+            cartao = selecionados[0]
+
+            dados_motorista = base_motoristas[
+                base_motoristas["cartao_motorista"] == cartao
+            ].copy()
+
+            nome = dados_motorista["motorista"].iloc[0]
+
+            total = dados_motorista["quantidade"].sum()
+
+            label_motorista.config(
+                text=(
+                    f"MOTORISTA: {nome} | "
+                    f"CARTÃO: {cartao} | "
+                    f"TOTAL DE VALIDAÇÕES: {formatar_numero(total)}"
+                )
+            )
+
+            # Limpar tabela anterior
+            for item in detalhe.get_children():
+
+                detalhe.delete(item)
+
+            # Agrupar aplicações do cartão
+            resumo_aplicacoes = (
+                dados_motorista.groupby(
+                    [
+                        "tipo_normalizado",
+                        "unidade",
+                        "classificacao"
+                    ]
+                )
+                .agg(
+                    quantidade=("quantidade", "sum"),
+                    receita=("valor_total", "sum")
+                )
+                .reset_index()
+            )
+
+            resumo_aplicacoes["percentual"] = (
+                resumo_aplicacoes["quantidade"] / total * 100
+                if total > 0
+                else 0
+            )
+
+            for _, registro in resumo_aplicacoes.iterrows():
+
+                detalhe.insert(
+                    "",
+                    "end",
+                    values=(
+                        registro["tipo_normalizado"],
+                        registro["classificacao"],
+                        f"R$ {formatar_decimal(registro['unidade'])}",
+                        formatar_numero(registro["quantidade"]),
+                        f"{registro['percentual']:.2f}%".replace(".", ","),
+                        f"R$ {formatar_decimal(registro['receita'])}"
+                    )
+                )
+
+
+            # ==================================
+            # PREENCHER HISTÓRICO OPERACIONAL
+            # ==================================
+
+            for item in historico.get_children():
+
+                historico.delete(item)
+
+            resumo_historico = (
+                dados_motorista.groupby(
+                    [
+                        "data",
+                        "empresa",
+                        "linha",
+                        "carro"
+                    ],
+                    dropna=False,
+                    sort=False
+                )
+                .agg(
+                    aplicacoes=(
+                        "tipo_normalizado",
+                        "nunique"
+                    ),
+                    validacoes=("quantidade", "sum"),
+                    receita=("valor_total", "sum")
+                )
+                .reset_index()
+            )
+
+            for _, registro in resumo_historico.iterrows():
+
+                historico.insert(
+                    "",
+                    "end",
+                    values=(
+                        str(registro["data"]),
+                        str(registro["empresa"]),
+                        str(registro["linha"]),
+                        str(registro["carro"]),
+                        f"{int(registro['aplicacoes'])} tipos - duplo clique",
+                        formatar_numero(registro["validacoes"]),
+                        f"R$ {formatar_decimal(registro['receita'])}"
+                    )
+                )
+
+        lista.bind(
+            "<<TreeviewSelect>>",
+            selecionar_motorista
+        )
+
+        # ======================================
+        # DETALHAR APLICAÇÃO POR OPERAÇÃO
+        # ======================================
+
+        def detalhar_operacao(event=None):
+
+            selecionados = historico.selection()
+
+            if not selecionados:
+                return
+
+            valores = historico.item(
+                selecionados[0],
+                "values"
+            )
+
+            data = str(valores[0])
+            empresa = str(valores[1])
+            linha = str(valores[2])
+            veiculo = str(valores[3])
+
+            cartoes_selecionados = lista.selection()
+
+            if not cartoes_selecionados:
+                return
+
+            cartao_selecionado = cartoes_selecionados[0]
+
+            dados_operacao = base_motoristas[
+                base_motoristas["cartao_motorista"] == cartao_selecionado
+            ].copy()
+
+            dados_operacao = dados_operacao[
+                (dados_operacao["data"].astype(str) == data)
+                &
+                (dados_operacao["empresa"].astype(str) == empresa)
+                &
+                (dados_operacao["linha"].astype(str) == linha)
+                &
+                (dados_operacao["carro"].astype(str) == veiculo)
+            ]
+
+            if dados_operacao.empty:
+                return
+
+            resumo_operacao = (
+                dados_operacao.groupby(
+                    [
+                        "tipo_normalizado",
+                        "unidade",
+                        "classificacao"
+                    ]
+                )
+                .agg(
+                    quantidade=("quantidade", "sum"),
+                    receita=("valor_total", "sum")
+                )
+                .reset_index()
+            )
+
+            total = dados_operacao["quantidade"].sum()
+
+            janela_detalhe = tk.Toplevel(
+                janela_motoristas
+            )
+
+            janela_detalhe.title(
+                "Detalhamento da Operação"
+            )
+
+            centralizar_janela(
+                janela_detalhe,
+                900,
+                500
+            )
+
+            tk.Label(
+                janela_detalhe,
+                text="DETALHAMENTO DAS APLICAÇÕES",
+                font=("Arial", 15, "bold")
+            ).pack(pady=12)
+
+            tk.Label(
+                janela_detalhe,
+                text=(
+                    f"DATA: {data} | EMPRESA: {empresa}\n"
+                    f"LINHA: {linha} | VEÍCULO: {veiculo}"
+                ),
+                font=("Arial", 10, "bold"),
+                justify="center"
+            ).pack(pady=8)
+
+            tk.Label(
+                janela_detalhe,
+                text=(
+                    f"TOTAL DE VALIDAÇÕES: "
+                    f"{formatar_numero(total)}"
+                ),
+                font=("Arial", 11, "bold")
+            ).pack(pady=5)
+
+            colunas = (
+                "aplicacao",
+                "classificacao",
+                "tarifa",
+                "quantidade",
+                "percentual",
+                "receita"
+            )
+
+            tabela_detalhe = ttk.Treeview(
+                janela_detalhe,
+                columns=colunas,
+                show="headings",
+                height=12
+            )
+
+            titulos = {
+                "aplicacao": "APLICAÇÃO",
+                "classificacao": "CLASSIFICAÇÃO",
+                "tarifa": "TARIFA",
+                "quantidade": "VALIDAÇÕES",
+                "percentual": "%",
+                "receita": "RECEITA"
+            }
+
+            for coluna in colunas:
+
+                tabela_detalhe.heading(
+                    coluna,
+                    text=titulos[coluna]
+                )
+
+                tabela_detalhe.column(
+                    coluna,
+                    width=140,
+                    anchor="center"
+                )
+
+            tabela_detalhe.pack(
+                fill="both",
+                expand=True,
+                padx=15,
+                pady=10
+            )
+
+            for _, registro in resumo_operacao.iterrows():
+
+                percentual = (
+                    registro["quantidade"] / total * 100
+                    if total > 0
+                    else 0
+                )
+
+                tabela_detalhe.insert(
+                    "",
+                    "end",
+                    values=(
+                        registro["tipo_normalizado"],
+                        registro["classificacao"],
+                        f"R$ {formatar_decimal(registro['unidade'])}",
+                        formatar_numero(registro["quantidade"]),
+                        f"{percentual:.2f}%".replace(".", ","),
+                        f"R$ {formatar_decimal(registro['receita'])}"
+                    )
+                )
+
+            tk.Button(
+                janela_detalhe,
+                text="Fechar",
+                width=15,
+                command=janela_detalhe.destroy
+            ).pack(pady=10)
+
+        historico.bind(
+            "<Double-1>",
+            detalhar_operacao
+        )
+
+        # ==========================================
+        # EXPORTAR ANÁLISE DOS MOTORISTAS PARA EXCEL
+        # ==========================================
+
+        def exportar_analise_excel():
+
+            if base_motoristas.empty:
+                messagebox.showwarning(
+                    "Atenção",
+                    "Não existem dados para exportar.",
+                    parent=janela_motoristas
+                )
+                return
+
+            caminho = filedialog.asksaveasfilename(
+                parent=janela_motoristas,
+                defaultextension=".xlsx",
+                filetypes=[("Planilha Excel", "*.xlsx")],
+                title="Salvar análise dos motoristas"
+            )
+
+            if not caminho:
+                return
+
+            try:
+
+                dados = base_motoristas.copy()
+
+                # ----------------------------------
+                # ABA 1 - RESUMO DOS MOTORISTAS
+                # ----------------------------------
+
+                resumo_excel = (
+                    dados
+                    .groupby(
+                        ["cartao_motorista", "motorista"],
+                        as_index=False
+                    )
+                    .agg(
+                        validacoes=("quantidade", "sum"),
+                        receita=("valor_total", "sum"),
+                        linhas=("linha", "nunique"),
+                        veiculos=("carro", "nunique")
+                    )
+                    .sort_values(
+                        "motorista"
+                    )
+                )
+
+                resumo_excel.rename(
+                    columns={
+                        "cartao_motorista": "Cartão",
+                        "motorista": "Motorista",
+                        "validacoes": "Total de Validações",
+                        "receita": "Receita (R$)",
+                        "linhas": "Quantidade de Linhas",
+                        "veiculos": "Quantidade de Veículos"
+                    },
+                    inplace=True
+                )
+
+                # ----------------------------------
+                # ABA 2 - APLICAÇÕES POR MOTORISTA
+                # ----------------------------------
+
+                aplicacoes_excel = (
+                    dados
+                    .groupby(
+                        [
+                            "cartao_motorista",
+                            "motorista",
+                            "tipo_normalizado",
+                            "classificacao",
+                            "unidade"
+                        ],
+                        as_index=False
+                    )
+                    .agg(
+                        validacoes=("quantidade", "sum"),
+                        receita=("valor_total", "sum")
+                    )
+                )
+
+                total_motorista = (
+                    aplicacoes_excel
+                    .groupby("cartao_motorista")["validacoes"]
+                    .transform("sum")
+                )
+
+                aplicacoes_excel["percentual"] = (
+                    aplicacoes_excel["validacoes"]
+                    / total_motorista
+                )
+
+                aplicacoes_excel.rename(
+                    columns={
+                        "cartao_motorista": "Cartão",
+                        "motorista": "Motorista",
+                        "tipo_normalizado": "Aplicação",
+                        "classificacao": "Classificação",
+                        "unidade": "Tarifa (R$)",
+                        "validacoes": "Validações",
+                        "percentual": "Percentual",
+                        "receita": "Receita (R$)"
+                    },
+                    inplace=True
+                )
+
+                aplicacoes_excel.sort_values(
+                    ["Motorista", "Aplicação"],
+                    inplace=True
+                )
+
+                # ----------------------------------
+                # ABA 3 - HISTÓRICO OPERACIONAL
+                # ----------------------------------
+
+                historico_excel = (
+                    dados
+                    .groupby(
+                        [
+                            "cartao_motorista",
+                            "motorista",
+                            "data",
+                            "empresa",
+                            "linha",
+                            "carro"
+                        ],
+                        as_index=False
+                    )
+                    .agg(
+                        tipos_aplicacao=("tipo_normalizado", "nunique"),
+                        validacoes=("quantidade", "sum"),
+                        receita=("valor_total", "sum")
+                    )
+                )
+
+                historico_excel.rename(
+                    columns={
+                        "cartao_motorista": "Cartão",
+                        "motorista": "Motorista",
+                        "data": "Data",
+                        "empresa": "Empresa",
+                        "linha": "Linha",
+                        "carro": "Veículo",
+                        "tipos_aplicacao": "Tipos de Aplicação",
+                        "validacoes": "Validações",
+                        "receita": "Receita (R$)"
+                    },
+                    inplace=True
+                )
+
+                historico_excel.sort_values(
+                    ["Data", "Motorista", "Veículo"],
+                    inplace=True
+                )
+
+                # ----------------------------------
+                # GERAR ARQUIVO EXCEL
+                # ----------------------------------
+
+                with pd.ExcelWriter(
+                    caminho,
+                    engine="openpyxl"
+                ) as writer:
+
+                    resumo_excel.to_excel(
+                        writer,
+                        sheet_name="Resumo dos Motoristas",
+                        index=False
+                    )
+
+                    aplicacoes_excel.to_excel(
+                        writer,
+                        sheet_name="Aplicações por Motorista",
+                        index=False
+                    )
+
+                    historico_excel.to_excel(
+                        writer,
+                        sheet_name="Histórico Operacional",
+                        index=False
+                    )
+
+                    # Formatação das planilhas
+                    for planilha in writer.sheets.values():
+
+                        planilha.freeze_panes = "A2"
+                        planilha.auto_filter.ref = planilha.dimensions
+
+                        for coluna in planilha.columns:
+
+                            largura = max(
+                                len(str(celula.value or ""))
+                                for celula in coluna
+                            )
+
+                            letra = coluna[0].column_letter
+
+                            planilha.column_dimensions[letra].width = min(
+                                largura + 3,
+                                35
+                            )
+
+                    # Formatação de moeda
+                    ws_resumo = writer.sheets[
+                        "Resumo dos Motoristas"
+                    ]
+
+                    for celula in ws_resumo["D"][1:]:
+                        celula.number_format = '"R$" #,##0.00'
+
+                    ws_aplicacoes = writer.sheets[
+                        "Aplicações por Motorista"
+                    ]
+
+                    # Tarifa (coluna E)
+                    for celula in ws_aplicacoes["E"][1:]:
+                        celula.number_format = '"R$" #,##0.00'
+
+                    # Receita (coluna G)
+                    for celula in ws_aplicacoes["G"][1:]:
+                        celula.number_format = '"R$" #,##0.00'
+
+                    # Percentual (coluna H)
+                    for celula in ws_aplicacoes["H"][1:]:
+                        celula.number_format = "0.00%"
+                    ws_historico = writer.sheets[
+                        "Histórico Operacional"
+                    ]
+
+                    for celula in ws_historico["I"][1:]:
+                        celula.number_format = '"R$" #,##0.00'
+
+                messagebox.showinfo(
+                    "Sucesso",
+                    "Planilha Excel exportada com sucesso!\n\n"
+                    "Foram criadas três abas:\n"
+                    "1. Resumo dos Motoristas\n"
+                    "2. Aplicações por Motorista\n"
+                    "3. Histórico Operacional",
+                    parent=janela_motoristas
+                )
+
+            except Exception as erro:
+
+                messagebox.showerror(
+                    "Erro na Exportação",
+                    f"Não foi possível gerar a planilha:\n\n{erro}",
+                    parent=janela_motoristas
+                )
+
+
+        # Carregar os dados inicialmente
+        aplicar_filtros()
+
+    # ==========================================
+    # BOTÃO DE ACESSO
+    # ==========================================
+
+    tk.Button(
+        janela,
+        text="👨‍✈️ Análise Individual dos Motoristas",
+        width=40,
+        command=abrir_analise_motoristas
+    ).pack(pady=8)
+
+
+    # ==========================================
+    # FECHAR
+    # ==========================================
+
+    tk.Button(
+        janela,
+        text="Fechar",
+        width=15,
+        command=janela.destroy
+    ).pack(pady=10)
+
+
 def menu_analises():
 
     janela_analise = tk.Toplevel()
@@ -8933,7 +10573,7 @@ def menu_analises():
     )
 
     janela_analise.geometry(
-        "400x350"
+        "400x400"
     )
 
     criar_botao(
@@ -8975,6 +10615,12 @@ def menu_analises():
     criar_botao(
         "🚌 Ranking de Carros",
         ranking_carros_gui,
+        parent=janela_analise
+    ).pack(pady=3)
+
+    criar_botao(
+        "📊 Análise de Aplicações",
+        analise_aplicacoes_gui,
         parent=janela_analise
     ).pack(pady=3)
 
