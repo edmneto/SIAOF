@@ -620,7 +620,7 @@ def importar_km():
             f"Datas na base: {total_datas}"
         )
 
-    except Exception as erro:
+    except Exception as erro:  # noqa: BLE001
         messagebox.showerror(
             "Erro na importação de KM",
             str(erro)
@@ -6703,13 +6703,7 @@ def gerenciar_correcoes_bilhetagem():
                     correcao["linha_antiga"]
                 )
 
-            elif correcao["tipo"] == "empresa":
-
-                combo_linha.set(
-                    correcao["linha"]
-                )
-
-            elif correcao["tipo"] == "data":
+            elif correcao["tipo"] in ("empresa", "data"):
 
                 combo_linha.set(
                     correcao["linha"]
@@ -11345,6 +11339,7 @@ def analise_aplicacoes_gui():
 def atualizar_historico_evasao_gui():
 
     from tkinter import messagebox
+
     from analise_evasao.integracao import integrar_base_operacional
 
     try:
@@ -11445,7 +11440,7 @@ def atualizar_historico_evasao_gui():
             f"Total de registros no histórico: {len(resultado)}"
         )
 
-    except Exception as erro:
+    except Exception as erro:  # noqa: BLE001
         messagebox.showerror(
             "Erro na atualização",
             f"Não foi possível atualizar o histórico:\n\n{erro}"
