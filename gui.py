@@ -1,42 +1,31 @@
-import tkinter as tk
-from tkinter import filedialog, messagebox
-from tkinter import PhotoImage
-from extractor import extrair_dados_pdf, normalizar_linha
-from processor import processar_dados
-from reports import *
-from tkinter import ttk
-
-import reportlab
-import reportlab.pdfgen
-import reportlab.lib
-import reportlab.platypus
-
+# Bibliotecas padrão do Python
 import json
 import os
 import sys
+import tkinter as tk
 from datetime import datetime
+from tkinter import PhotoImage, filedialog, messagebox, ttk
 
-import pandas as pd
+# Bibliotecas externas
 import matplotlib.pyplot as plt
+import pandas as pd
 
-from reportlab.pdfgen import canvas
+# Módulos do próprio SIAOF
+from extractor import extrair_dados_pdf, normalizar_linha
+from processor import processar_dados
+from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
-
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.pdfgen import canvas
 from reportlab.platypus import (
+    PageBreak,
+    Paragraph,
     SimpleDocTemplate,
+    Spacer,
     Table,
     TableStyle,
-    Spacer
 )
-
-from reportlab.lib import colors
-
-from reportlab.platypus import PageBreak
-from reportlab.platypus import Spacer
-from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import Paragraph
-from reportlab.lib.styles import ParagraphStyle
-
+from reports import *
 
 df_bilhetagem = None
 df_km = None
@@ -72,13 +61,13 @@ def formatar_decimal(valor):
 
 
 def resource_path(caminho_relativo):
-    try:
-        base_path = sys._MEIPASS
-    except Exception:
-        base_path = os.path.abspath(".")
+    base_path = getattr(
+        sys,
+        "_MEIPASS",
+        os.path.abspath(".")
+    )
 
     return os.path.join(base_path, caminho_relativo)
-
 
 def caminho_json():
     if getattr(sys, "frozen", False):
@@ -246,9 +235,9 @@ def carregar_correcoes_troca_veiculo():
         )
 
 
+
 def aplicar_correcoes_bilhetagem():
 
-    global df_bilhetagem
 
     if df_bilhetagem is None:
         return
@@ -266,6 +255,13 @@ def aplicar_correcoes_bilhetagem():
                 (df_bilhetagem["Linha_Limpa"] == correcao["linha"])
             )
 
+            print("\n===== DIAGNÓSTICO CORREÇÃO DE VEÍCULO =====")
+            print("Data:", correcao["data"])
+            print("Veículo antigo:", correcao["carro_antigo"])
+            print("Linha:", correcao["linha"])
+            print("Veículo novo:", correcao["carro_novo"])
+            print("Registros encontrados:", filtro.sum())
+
             df_bilhetagem.loc[filtro, "carro"] = correcao["carro_novo"]
 
         elif correcao["tipo"] == "linha":
@@ -275,6 +271,13 @@ def aplicar_correcoes_bilhetagem():
                 (df_bilhetagem["carro"].astype(str) == str(correcao["carro"])) &
                 (df_bilhetagem["Linha_Limpa"] == correcao["linha_antiga"])
             )
+
+            print("\n===== DIAGNÓSTICO CORREÇÃO DE LINHA =====")
+            print("Data:", correcao["data"])
+            print("Carro:", correcao["carro"])
+            print("Linha antiga:", correcao["linha_antiga"])
+            print("Linha nova:", correcao["linha_nova"])
+            print("Registros encontrados:", filtro.sum())
 
             df_bilhetagem.loc[filtro, "Linha_Limpa"] = correcao["linha_nova"]
 
@@ -286,6 +289,54 @@ def aplicar_correcoes_bilhetagem():
                 comparacao = "A" + nova[1:4]
 
             df_bilhetagem.loc[filtro, "Linha_Comparacao"] = comparacao
+
+        elif correcao["tipo"] == "empresa":
+
+            filtro = (
+                (df_bilhetagem["data"] == correcao["data"]) &
+                (df_bilhetagem["carro"].astype(str) == str(correcao["carro"])) &
+                (df_bilhetagem["Linha_Limpa"] == correcao["linha"]) &
+                (df_bilhetagem["empresa"] == correcao["empresa_antiga"])
+            )
+
+            print("\n===== DIAGNÓSTICO CORREÇÃO DE EMPRESA =====")
+            print("Data:", correcao["data"])
+            print("Carro:", correcao["carro"])
+            print("Linha:", correcao["linha"])
+            print("Empresa antiga:", correcao["empresa_antiga"])
+            print("Empresa nova:", correcao["empresa_nova"])
+            print("Registros encontrados:", filtro.sum())
+
+            df_bilhetagem.loc[filtro, "empresa"] = correcao["empresa_nova"]
+
+
+        elif correcao["tipo"] == "data":
+
+            filtro = (
+                (df_bilhetagem["data"].astype(str) == str(correcao["data"])) &
+                (df_bilhetagem["carro"].astype(str).str.strip() == str(correcao["carro"])) &
+                (df_bilhetagem["cartao_motorista"].astype(str).str.strip() == str(correcao["cartao_motorista"])) &
+                (df_bilhetagem["inicio_sessao"].astype(str) == str(correcao["inicio_sessao"])) &
+                (df_bilhetagem["fim_sessao"].astype(str) == str(correcao["fim_sessao"])) &
+                (df_bilhetagem["Linha_Limpa"].astype(str) == str(correcao["linha"]))
+            )
+
+            print("\n===== DIAGNÓSTICO CORREÇÃO DE DATA =====")
+            print("Data original:", correcao["data"])
+            print("Data nova:", correcao["data_nova"])
+            print("Veículo:", correcao["carro"])
+            print("Cartão:", correcao["cartao_motorista"])
+            print("Início:", correcao["inicio_sessao"])
+            print("Fim:", correcao["fim_sessao"])
+            print("Linha:", correcao["linha"])
+            print("Registros encontrados:", filtro.sum())
+
+            if filtro.any():
+
+                if "data_original" not in df_bilhetagem.columns:
+                    df_bilhetagem["data_original"] = df_bilhetagem["data"]
+
+                df_bilhetagem.loc[filtro, "data"] = correcao["data_nova"]
 
 
 def mostrar_texto_scroll(titulo, texto):
@@ -354,7 +405,7 @@ def importar_bilhetagem():
     nome_arquivo_pdf = os.path.basename(caminho)
 
     dados = extrair_dados_pdf(caminho)
-    df, resumo = processar_dados(dados)
+    df, _ = processar_dados(dados)
 
     df_bilhetagem = df
 
@@ -397,52 +448,187 @@ def importar_bilhetagem():
 def importar_km():
     global df_km
 
-    caminho = filedialog.askopenfilename(
+    caminhos = filedialog.askopenfilenames(
+        title="Selecione os arquivos KM Urbano e Semiurbano",
         filetypes=[("Arquivos CSV", "*.csv")]
     )
 
-    if not caminho:
+    if not caminhos:
         return
 
     try:
-        novo_df = pd.read_csv(caminho, sep=";")
+        lista_dfs = []
 
-        novo_df["Veiculo_Limpo"] = (
-            novo_df["Veiculo"]
-            .astype(str)
-            .str.extract(r'(\d+)')[0]
+        for caminho in caminhos:
+
+            novo_df = pd.read_csv(
+                caminho,
+                sep=";",
+                encoding="utf-8-sig"
+            )
+
+            # Remove espaços e possíveis caracteres extras
+            novo_df.columns = (
+                novo_df.columns.astype(str).str.strip()
+            )
+
+            # Reconhece os cabeçalhos dos relatórios antigos
+            # e também os novos relatórios de novembro
+            mapa_colunas = {
+                "Veículo": "Veiculo",
+                "Distância Percorrida": "Distancia",
+                "Km Consolidado": "KM Viagens",
+                "Km Ocioso": "KM Ociosa"
+            }
+
+            novo_df = novo_df.rename(columns=mapa_colunas)
+
+            colunas_obrigatorias = [
+                "Data",
+                "Empresa",
+                "Veiculo",
+                "Distancia",
+                "KM Viagens",
+                "KM Ociosa"
+            ]
+
+            faltantes = [
+                coluna for coluna in colunas_obrigatorias
+                if coluna not in novo_df.columns
+            ]
+
+            if faltantes:
+                raise ValueError(
+                    f"Arquivo {os.path.basename(caminho)} "
+                    f"sem as colunas: {faltantes}"
+                )
+
+            lista_dfs.append(novo_df)
+
+        # Junta os arquivos urbano e semiurbano
+        km_novos = pd.concat(
+            lista_dfs,
+            ignore_index=True
         )
 
-        novo_df["Data"] = pd.to_datetime(
-            novo_df["Data"],
+        # Normaliza as datas
+        km_novos["Data"] = pd.to_datetime(
+            km_novos["Data"],
             dayfirst=True,
             errors="coerce"
         ).dt.strftime("%d/%m/%Y")
 
-        if df_km is None:
-            df_km = novo_df
-        else:
+        if km_novos["Data"].isna().any():
+            raise ValueError(
+                "Existem datas inválidas nos arquivos de KM."
+            )
+
+        # Normaliza os códigos dos veículos
+        km_novos["Veiculo_Limpo"] = (
+            km_novos["Veiculo"]
+            .astype(str)
+            .str.extract(r'(\d+)')[0]
+        )
+
+        if km_novos["Veiculo_Limpo"].isna().any():
+            raise ValueError(
+                "Existem veículos sem identificação válida."
+            )
+
+        # Converte os campos de quilometragem
+        for coluna in ["Distancia", "KM Viagens", "KM Ociosa"]:
+
+            km_novos[coluna] = (
+                km_novos[coluna]
+                .astype(str)
+                .str.strip()
+            )
+
+            # NPC significa KM Ociosa igual a zero
+            if coluna == "KM Ociosa":
+                km_novos[coluna] = (
+                    km_novos[coluna]
+                    .str.upper()
+                    .replace("NPC", "0")
+                )
+
+            km_novos[coluna] = pd.to_numeric(
+                km_novos[coluna],
+                errors="coerce"
+            )
+
+            if km_novos[coluna].isna().any():
+                raise ValueError(
+                    f"Existem valores inválidos na coluna {coluna}."
+                )
+
+        # Verifica duplicidade por data e veículo
+        duplicados = km_novos.duplicated(
+            subset=["Data", "Veiculo_Limpo"],
+            keep=False
+        )
+
+        if duplicados.any():
+            detalhes = km_novos.loc[
+                duplicados,
+                ["Data", "Veiculo", "Empresa"]
+            ]
+
+            raise ValueError(
+                "Foram encontrados veículos duplicados "
+                "na mesma data entre os arquivos:\n\n"
+                + detalhes.to_string(index=False)
+            )
+
+        # Preserva períodos anteriores e substitui
+        # somente as datas presentes nos novos arquivos
+        datas_novas = km_novos["Data"].unique()
+
+        if df_km is not None and not df_km.empty:
+
+            datas_antigas = pd.to_datetime(
+                df_km["Data"],
+                dayfirst=True,
+                errors="coerce"
+            ).dt.strftime("%d/%m/%Y")
+
+            df_km = df_km.loc[
+                ~datas_antigas.isin(datas_novas)
+            ].copy()
+
             df_km = pd.concat(
-                [df_km, novo_df],
+                [df_km, km_novos],
                 ignore_index=True
             )
 
+        else:
+            df_km = km_novos.copy()
+
+        df_km = df_km.reset_index(drop=True)
+
+        total_registros = len(df_km)
+        total_carros = df_km["Veiculo_Limpo"].nunique()
+        total_datas = df_km["Data"].nunique()
+
         messagebox.showinfo(
             "Sucesso",
-            f"Arquivo KM importado!\n\n"
-            f"Total de registros carregados: {len(df_km)}"
+            "Arquivos de KM importados!\n\n"
+            f"Arquivos selecionados: {len(caminhos)}\n"
+            f"Datas atualizadas: {len(datas_novas)}\n"
+            f"Total de registros: {total_registros}\n"
+            f"Veículos únicos: {total_carros}\n"
+            f"Datas na base: {total_datas}"
         )
 
     except Exception as erro:
         messagebox.showerror(
-            "Erro",
+            "Erro na importação de KM",
             str(erro)
         )
 
 
 def criar_base_bilhetagem():
 
-    global df_bilhetagem
 
     if df_bilhetagem is None:
         return None
@@ -595,7 +781,6 @@ def aplicar_trocas_veiculo_viagens(base):
 
 def criar_base_viagens():
 
-    global df_viagens
 
     if df_viagens is None:
         return None
@@ -616,6 +801,38 @@ def criar_base_viagens():
     km_corrigido = aplicar_trocas_veiculo_viagens(
         df_km
     )
+
+
+    # ==========================================
+    # VERIFICA DUPLICIDADE DE VEÍCULO POR DATA
+    # ==========================================
+
+    duplicados_km = km_corrigido.duplicated(
+        subset=["Data", "Veiculo_Limpo"],
+        keep=False
+    )
+
+    if duplicados_km.any():
+
+        detalhes = km_corrigido.loc[
+            duplicados_km,
+            [
+                "Data",
+                "Veiculo",
+                "Veiculo_Limpo",
+                "Distancia",
+                "KM Ociosa"
+            ]
+        ]
+
+        raise ValueError(
+            "Foram encontrados veículos duplicados "
+            "na mesma data após aplicar as trocas.\n\n"
+            "O cruzamento entre KM e viagens foi interrompido "
+            "para evitar duplicação dos resultados.\n\n"
+            f"{detalhes.to_string(index=False)}"
+        )
+
 
     # Junta a distância usando os veículos corrigidos
     base = base.merge(
@@ -1258,6 +1475,15 @@ def criar_base_operacional():
     print(f"Base Operacional: {len(df_base_operacional)} registros")
     print(f"Receita Base Operacional: {df_base_operacional['Receita'].sum():.2f}")
 
+    print("\n===== COLUNAS DA BASE OPERACIONAL =====")
+    print(df_base_operacional.columns.tolist())
+
+    print("\n===== AMOSTRA DA BASE OPERACIONAL =====")
+    print(df_base_operacional[
+        ["Empresa", "Data", "Carro", "Linha", "Viagens", "Distancia"]
+    ].head(10).to_string(index=False))
+
+
     return df_base_operacional
 
 
@@ -1291,7 +1517,7 @@ def atualizar_sistema():
         relatorio_linha_diario()
 
 
-def relatorio_veiculo_diario():
+def relatorio_veiculo_diario_versao_antiga():
 
     df = criar_base_operacional()
 
@@ -4635,6 +4861,7 @@ def importar_viagens():
             )
 
             sem_km = viagens_chaves - km_chaves
+            print("Viagens sem registro de KM:", len(sem_km))
             sem_viagens = km_chaves - viagens_chaves
 
 
@@ -4652,6 +4879,10 @@ def importar_viagens():
                         bilhetagem_chaves
                     )
                 )
+                print(
+                    "Veículos com KM e bilhetagem, mas sem viagens:",
+                    len(sem_viagens_com_bilhetagem)
+                )
 
         criar_base_viagens()
         criar_base_operacional()
@@ -4666,7 +4897,7 @@ def importar_viagens():
             f"Datas: {df_viagens['Data'].nunique()}"
         )
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
 
         messagebox.showerror(
             "Erro",
@@ -4675,7 +4906,6 @@ def importar_viagens():
 
 
 def conferencia_bilhetagem_km():
-    global df_bilhetagem, df_km
 
     if df_bilhetagem is None:
         messagebox.showwarning("Aviso", "Importe a bilhetagem primeiro!")
@@ -4845,7 +5075,6 @@ def conferencia_bilhetagem_km():
 
 def conferencia_km_viagens():
 
-    global df_km, df_viagens, df_bilhetagem
 
     if df_km is None:
         messagebox.showwarning(
@@ -4987,8 +5216,6 @@ def conferencia_km_viagens():
 
 def correcao_manual_km():
 
-    global correcoes_km
-
     janela_correcao = tk.Toplevel()
     janela_correcao.title("Correção Manual KM")
 
@@ -5117,11 +5344,6 @@ def correcao_manual_km():
         data = entry_data.get().strip()
         carro = entry_carro.get().strip()
 
-        km_encontrado = df_km[
-            (df_km["Data"].astype(str) == data)
-            &
-            (df_km["Veiculo_Limpo"].astype(str) == carro)
-        ]
 
         viagens_encontradas = df_viagens[
             (df_viagens["Data"].astype(str) == data)
@@ -5302,8 +5524,6 @@ def correcao_manual_km():
 
 def gerenciar_correcoes_km():
 
-    global correcoes_km
-
     janela_lista = tk.Toplevel()
     janela_lista.title("Gerenciar Correções KM")
 
@@ -5363,16 +5583,6 @@ def gerenciar_correcoes_km():
 
     from datetime import datetime
 
-    correcoes_ordenadas = sorted(
-        correcoes_km,
-        key=lambda x: (
-            datetime.strptime(
-                str(x["data"]),
-                "%d/%m/%Y"
-            ),
-            str(x["carro"])
-        )
-    )
 
     atualizar_lista()
 
@@ -5462,12 +5672,29 @@ def gerenciar_correcoes_km():
                     "viagens": int(entry_viagens.get())
                 }
 
+
                 correcoes_km.append(nova)
 
-                salvar_correcoes()
+                try:
+                    salvar_correcoes()
+
+                except (OSError, TypeError, ValueError) as erro:
+
+                    # Desfaz a inclusão na memória
+                    correcoes_km.pop()
+
+                    messagebox.showerror(
+                        "Erro ao salvar",
+                        f"Não foi possível salvar a correção:\n\n{erro}",
+                        parent=janela_add
+                    )
+
+                    return
+
                 atualizar_sistema()
                 atualizar_lista()
                 atualizar_contador()
+
 
                 messagebox.showinfo(
                     "Sucesso",
@@ -5476,7 +5703,7 @@ def gerenciar_correcoes_km():
 
                 janela_add.destroy()
 
-            except:
+            except (ValueError, TypeError):
                 messagebox.showerror(
                     "Erro",
                     "Valores inválidos."
@@ -5495,6 +5722,7 @@ def gerenciar_correcoes_km():
             lambda event: salvar_nova()
         )
 
+
     def limpar_todas():
 
         resposta = messagebox.askyesno(
@@ -5505,15 +5733,37 @@ def gerenciar_correcoes_km():
         if not resposta:
             return
 
+        # Guarda todas as correções anteriores
+        correcoes_anteriores = correcoes_km.copy()
+
+        # Limpa a lista em memória
         correcoes_km.clear()
-        salvar_correcoes()
+
+        try:
+            salvar_correcoes()
+
+        except (OSError, TypeError, ValueError) as erro:
+
+            # Restaura todas as correções se falhar
+            correcoes_km[:] = correcoes_anteriores
+
+            messagebox.showerror(
+                "Erro ao limpar",
+                f"Não foi possível salvar a exclusão:\n\n{erro}",
+                parent=janela_lista
+            )
+
+            return
+
+        # Atualiza somente após salvar corretamente
         atualizar_sistema()
         lista.delete(0, tk.END)
         atualizar_contador()
 
         messagebox.showinfo(
             "Sucesso",
-            "Todas as correções foram removidas."
+            "Todas as correções foram removidas.",
+            parent=janela_lista
         )
 
 
@@ -5543,16 +5793,42 @@ def gerenciar_correcoes_km():
 
         correcao = correcoes_ordenadas[indice]
 
-        correcoes_km.remove(correcao)
-        salvar_correcoes()
+        # Guarda a posição original da correção
+        indice_original = next(
+            i for i, item in enumerate(correcoes_km)
+            if item is correcao
+        )
+
+        # Remove da memória
+        removida = correcoes_km.pop(indice_original)
+
+        try:
+            salvar_correcoes()
+
+        except (OSError, TypeError, ValueError) as erro:
+
+            # Restaura a correção se não conseguir salvar
+            correcoes_km.insert(indice_original, removida)
+
+            messagebox.showerror(
+                "Erro ao excluir",
+                f"Não foi possível salvar a exclusão:\n\n{erro}",
+                parent=janela_lista
+            )
+
+            return
+
+        # Atualiza somente após salvar corretamente
         atualizar_sistema()
         atualizar_lista()
         atualizar_contador()
 
         messagebox.showinfo(
             "Sucesso",
-            "Correção removida."
+            "Correção removida.",
+            parent=janela_lista
         )
+
 
 
     def editar():
@@ -5614,35 +5890,58 @@ def gerenciar_correcoes_km():
         entry_viagens.pack()
         entry_viagens.insert(0, correcao["viagens"])
 
+
         def salvar_edicao():
 
             try:
+                # Guarda os valores anteriores
+                km_anterior = correcao["km"]
+                viagens_anterior = correcao["viagens"]
 
-                correcao["km"] = float(
-                    entry_km.get()
-                )
+                # Obtém os novos valores
+                novo_km = float(entry_km.get())
+                novas_viagens = int(entry_viagens.get())
 
-                correcao["viagens"] = int(
-                    entry_viagens.get()
-                )
+                # Aplica as alterações
+                correcao["km"] = novo_km
+                correcao["viagens"] = novas_viagens
 
-                salvar_correcoes()
+                try:
+                    salvar_correcoes()
+
+                except (OSError, TypeError, ValueError) as erro:
+
+                    # Restaura os valores anteriores
+                    correcao["km"] = km_anterior
+                    correcao["viagens"] = viagens_anterior
+
+                    messagebox.showerror(
+                        "Erro ao salvar",
+                        f"Não foi possível salvar a correção:\n\n{erro}",
+                        parent=janela_editar
+                    )
+
+                    return
+
                 atualizar_sistema()
                 atualizar_lista()
                 atualizar_contador()
 
                 messagebox.showinfo(
                     "Sucesso",
-                    "Correção atualizada."
+                    "Correção atualizada.",
+                    parent=janela_editar
                 )
 
                 janela_editar.destroy()
 
-            except:
+            except (ValueError, TypeError):
                 messagebox.showerror(
                     "Erro",
-                    "Valores inválidos."
+                    "Valores inválidos.",
+                    parent=janela_editar
                 )
+
 
         btn_salvar = tk.Button(
             janela_editar,
@@ -5686,8 +5985,6 @@ def gerenciar_correcoes_km():
 
 
 def gerenciar_correcoes_bilhetagem():
-
-    global correcoes_bilhetagem
 
     janela_lista = tk.Toplevel()
 
@@ -5741,6 +6038,7 @@ def gerenciar_correcoes_bilhetagem():
 
         for correcao in correcoes_bilhetagem:
 
+
             if correcao["tipo"] == "veiculo":
 
                 texto = (
@@ -5750,13 +6048,35 @@ def gerenciar_correcoes_bilhetagem():
                     f"Linha: {correcao['linha']}"
                 )
 
-            else:
+            elif correcao["tipo"] == "linha":
 
                 texto = (
                     f"{correcao['data']} | "
                     f"LINHA | "
                     f"Carro: {correcao['carro']} | "
                     f"{correcao['linha_antiga']} → {correcao['linha_nova']}"
+                )
+
+            elif correcao["tipo"] == "empresa":
+
+                texto = (
+                    f"{correcao['data']} | "
+                    f"EMPRESA | "
+                    f"Carro: {correcao['carro']} | "
+                    f"Linha: {correcao['linha']} | "
+                    f"{correcao['empresa_antiga']} → {correcao['empresa_nova']}"
+                )
+
+            elif correcao["tipo"] == "data":
+
+                texto = (
+                    f"{correcao['data']} → {correcao['data_nova']} | "
+                    f"DATA | "
+                    f"Carro: {correcao['carro']} | "
+                    f"Motorista: {correcao['cartao_motorista']} | "
+                    f"Linha: {correcao['linha']} | "
+                    f"Início: {correcao['inicio_sessao']} | "
+                    f"Fim: {correcao['fim_sessao']}"
                 )
 
             lista.insert(tk.END, texto)
@@ -5796,8 +6116,8 @@ def gerenciar_correcoes_bilhetagem():
 
         centralizar_janela(
             janela_add,
-            450,
-            420
+            850,
+            560
         )
 
         tk.Label(
@@ -5833,7 +6153,9 @@ def gerenciar_correcoes_bilhetagem():
             janela_add,
             values=[
                 "Veículo",
-                "Linha"
+                "Linha",
+                "Empresa",
+                "Data"
             ],
             state="readonly",
             width=20
@@ -5899,6 +6221,57 @@ def gerenciar_correcoes_bilhetagem():
 
         combo_nova_linha.pack()
 
+
+        label_empresa = tk.Label(
+            janela_add,
+            text="Empresa Atual"
+        )
+
+        combo_empresa = ttk.Combobox(
+            janela_add,
+            state="readonly",
+            width=35
+        )
+
+        label_nova_empresa = tk.Label(
+            janela_add,
+            text="Nova Empresa"
+        )
+
+        combo_nova_empresa = ttk.Combobox(
+            janela_add,
+            state="readonly",
+            width=35
+        )
+
+
+        # CAMPOS EXCLUSIVOS DA CORREÇÃO DE DATA
+
+        label_sessao = tk.Label(
+            janela_add,
+            text="Sessão do Motorista"
+        )
+
+        combo_sessao = ttk.Combobox(
+            janela_add,
+            state="readonly",
+            width=105
+        )
+
+        label_nova_data = tk.Label(
+            janela_add,
+            text="Corrigir Data Para"
+        )
+
+        combo_nova_data = ttk.Combobox(
+            janela_add,
+            state="readonly",
+            width=20
+        )
+
+        sessoes_disponiveis = {}
+
+
         def atualizar_carros(event=None):
 
             data = combo_data.get()
@@ -5918,6 +6291,11 @@ def gerenciar_correcoes_bilhetagem():
                 .tolist()
             )
 
+            print("\n===== CONFERÊNCIA DA LISTA DE CARROS =====")
+            print("Data selecionada:", data)
+            print("Carros encontrados:", carros)
+            print("12089 está na lista?", "12089" in carros)
+
             combo_carro["values"] = carros
 
             if carros:
@@ -5925,6 +6303,7 @@ def gerenciar_correcoes_bilhetagem():
 
                 atualizar_linhas()
                 atualizar_novos_carros()
+                atualizar_empresas()
 
         def atualizar_linhas(event=None):
 
@@ -5932,12 +6311,24 @@ def gerenciar_correcoes_bilhetagem():
             carro = combo_carro.get()
 
             if not data or not carro:
+                combo_linha["values"] = []
+                combo_empresa["values"] = []
+                combo_nova_empresa["values"] = []
                 return
 
             df_filtrado = df_bilhetagem[
                 (df_bilhetagem["data"] == data) &
                 (df_bilhetagem["carro"].astype(str) == carro)
             ]
+
+            print("\n===== DIAGNÓSTICO ATUALIZAR LINHAS =====")
+            print("Data selecionada:", data)
+            print("Carro selecionado:", carro)
+            print("Registros encontrados:", len(df_filtrado))
+            print(
+                "Linhas encontradas:",
+                sorted(df_filtrado["Linha_Limpa"].dropna().unique().tolist())
+            )
 
             linhas = sorted(
                 df_filtrado["Linha_Limpa"]
@@ -5950,8 +6341,16 @@ def gerenciar_correcoes_bilhetagem():
 
             if linhas:
                 combo_linha.current(0)
-
                 atualizar_novas_linhas()
+                atualizar_empresas()
+                atualizar_sessoes()
+            else:
+                combo_linha.set("")
+                combo_empresa["values"] = []
+                combo_nova_empresa["values"] = []
+                combo_sessao["values"] = []
+                combo_sessao.set("")
+                sessoes_disponiveis.clear()
 
         def atualizar_novos_carros(event=None):
 
@@ -6009,57 +6408,233 @@ def gerenciar_correcoes_bilhetagem():
             if linhas:
                 combo_nova_linha.current(0)
 
+
+        def atualizar_empresas(event=None):
+
+            data = combo_data.get()
+            carro = combo_carro.get()
+            linha = combo_linha.get()
+
+            if not data or not carro or not linha:
+                combo_empresa["values"] = []
+                combo_nova_empresa["values"] = []
+                return
+
+            df_filtrado = df_bilhetagem[
+                (df_bilhetagem["data"] == data) &
+                (df_bilhetagem["carro"].astype(str) == carro) &
+                (df_bilhetagem["Linha_Limpa"] == linha)
+            ]
+
+            print("\nCONTAGEM POR EMPRESA:")
+            print(df_filtrado["empresa"].value_counts().to_string())
+
+            empresas = sorted(
+                df_filtrado["empresa"]
+                .dropna()
+                .astype(str)
+                .unique()
+                .tolist()
+            )
+
+            print("\n===== CONFERÊNCIA DE EMPRESAS =====")
+            print("Data:", data)
+            print("Carro:", carro)
+            print("Linha:", linha)
+            print("Quantidade de registros:", len(df_filtrado))
+            print("Empresas encontradas:", empresas)
+
+            combo_empresa["values"] = empresas
+
+            if empresas:
+                combo_empresa.current(0)
+
+            todas_empresas = sorted(
+                df_bilhetagem["empresa"]
+                .dropna()
+                .astype(str)
+                .unique()
+                .tolist()
+            )
+
+            empresa_atual = combo_empresa.get()
+
+            novas_empresas = [
+                empresa for empresa in todas_empresas
+                if empresa != empresa_atual
+            ]
+
+            combo_nova_empresa["values"] = novas_empresas
+
+            if novas_empresas:
+                combo_nova_empresa.current(0)
+
+        def atualizar_novas_empresas(event=None):
+
+            empresa_atual = combo_empresa.get()
+
+            if not empresa_atual:
+                combo_nova_empresa["values"] = []
+                combo_nova_empresa.set("")
+                return
+
+            todas_empresas = sorted(
+                df_bilhetagem["empresa"]
+                .dropna()
+                .astype(str)
+                .unique()
+                .tolist()
+            )
+
+            novas_empresas = [
+                empresa for empresa in todas_empresas
+                if empresa != empresa_atual
+            ]
+
+            combo_nova_empresa["values"] = novas_empresas
+
+            if novas_empresas:
+                combo_nova_empresa.current(0)
+            else:
+                combo_nova_empresa.set("")
+
+
+        def atualizar_sessoes(event=None):
+
+            sessoes_disponiveis.clear()
+            combo_sessao["values"] = []
+
+            data = combo_data.get()
+            carro = combo_carro.get()
+            linha = combo_linha.get()
+
+            if not data or not carro or not linha:
+                return
+
+            df_sessoes = df_bilhetagem[
+                (df_bilhetagem["data"].astype(str) == str(data)) &
+                (df_bilhetagem["carro"].astype(str) == str(carro)) &
+                (df_bilhetagem["Linha_Limpa"].astype(str) == str(linha))
+            ].copy()
+
+            colunas_sessao = [
+                "cartao_motorista",
+                "motorista",
+                "inicio_sessao",
+                "fim_sessao"
+            ]
+
+            df_sessoes = df_sessoes.dropna(
+                subset=["inicio_sessao", "fim_sessao"]
+            )
+
+            df_sessoes = df_sessoes.drop_duplicates(
+                subset=colunas_sessao
+            )
+
+            for _, registro in df_sessoes.iterrows():
+
+                identificacao = (
+                    f"{registro['motorista']} | "
+                    f"Cartão: {registro['cartao_motorista']} | "
+                    f"{registro['inicio_sessao']} até "
+                    f"{registro['fim_sessao']}"
+                )
+
+                sessoes_disponiveis[identificacao] = {
+                    "cartao_motorista": str(registro["cartao_motorista"]).strip(),
+                    "inicio_sessao": str(registro["inicio_sessao"]).strip(),
+                    "fim_sessao": str(registro["fim_sessao"]).strip()
+                }
+
+            opcoes = list(sessoes_disponiveis.keys())
+
+            combo_sessao["values"] = opcoes
+
+            if opcoes:
+                combo_sessao.current(0)
+
+
+
         def atualizar_tipo(event=None):
 
             tipo = combo_tipo.get()
+
+            # Esconde todos os campos de destino
+            label_novo_carro.pack_forget()
+            combo_novo_carro.pack_forget()
+
+            label_nova_linha.pack_forget()
+            combo_nova_linha.pack_forget()
+
+            label_empresa.pack_forget()
+            combo_empresa.pack_forget()
+
+            label_nova_empresa.pack_forget()
+            combo_nova_empresa.pack_forget()
+
+            # Esconde os campos da correção de data
+            label_sessao.pack_forget()
+            combo_sessao.pack_forget()
+
+            label_nova_data.pack_forget()
+            combo_nova_data.pack_forget()
 
             if tipo == "Veículo":
 
                 label_novo_carro.pack(pady=5)
                 combo_novo_carro.pack()
 
-                label_nova_linha.pack_forget()
-                combo_nova_linha.pack_forget()
-
-            else:
-
-                label_novo_carro.pack_forget()
-                combo_novo_carro.pack_forget()
+            elif tipo == "Linha":
 
                 label_nova_linha.pack(pady=5)
                 combo_nova_linha.pack()
 
-        combo_data.bind(
-            "<<ComboboxSelected>>",
-            atualizar_carros
-        )
+            elif tipo == "Empresa":
+
+                label_empresa.pack(pady=5)
+                combo_empresa.pack()
+
+                label_nova_empresa.pack(pady=5)
+                combo_nova_empresa.pack()
+
+            elif tipo == "Data":
+
+                label_sessao.pack(pady=5)
+                combo_sessao.pack()
+
+                label_nova_data.pack(pady=5)
+                combo_nova_data.pack()
+
+        combo_nova_data["values"] = datas_disponiveis
 
         combo_data.bind(
             "<<ComboboxSelected>>",
-            atualizar_novos_carros,
-            add="+"
-        )
-
-        combo_data.bind(
-            "<<ComboboxSelected>>",
-            atualizar_novas_linhas,
+            atualizar_carros,
             add="+"
         )
 
         combo_carro.bind(
             "<<ComboboxSelected>>",
-            atualizar_linhas
+            atualizar_linhas,
+            add="+"
         )
 
         combo_linha.bind(
             "<<ComboboxSelected>>",
-            atualizar_novas_linhas
+            atualizar_empresas,
+            add="+"
         )
 
-        combo_carro.bind(
+        combo_linha.bind(
             "<<ComboboxSelected>>",
-            atualizar_novos_carros,
+            atualizar_sessoes,
             add="+"
+        )
+
+        combo_empresa.bind(
+            "<<ComboboxSelected>>",
+            atualizar_novas_empresas
         )
 
         combo_tipo.bind(
@@ -6071,6 +6646,8 @@ def gerenciar_correcoes_bilhetagem():
         atualizar_linhas()
         atualizar_novos_carros()
         atualizar_novas_linhas()
+        atualizar_empresas()
+        atualizar_novas_empresas()
         atualizar_tipo()
 
         if correcao:
@@ -6085,9 +6662,17 @@ def gerenciar_correcoes_bilhetagem():
 
                 combo_tipo.set("Veículo")
 
-            else:
+            elif correcao["tipo"] == "linha":
 
                 combo_tipo.set("Linha")
+
+            elif correcao["tipo"] == "empresa":
+
+                combo_tipo.set("Empresa")
+
+            elif correcao["tipo"] == "data":
+
+                combo_tipo.set("Data")
 
             atualizar_tipo()
 
@@ -6112,13 +6697,46 @@ def gerenciar_correcoes_bilhetagem():
                     correcao["linha"]
                 )
 
-            else:
+            elif correcao["tipo"] == "linha":
 
                 combo_linha.set(
                     correcao["linha_antiga"]
                 )
 
+            elif correcao["tipo"] == "empresa":
+
+                combo_linha.set(
+                    correcao["linha"]
+                )
+
+            elif correcao["tipo"] == "data":
+
+                combo_linha.set(
+                    correcao["linha"]
+                )
+
             atualizar_novas_linhas()
+
+            if correcao["tipo"] == "data":
+
+                atualizar_sessoes()
+
+                sessao_encontrada = None
+
+                for identificacao, sessao in sessoes_disponiveis.items():
+
+                    if (
+                        sessao["cartao_motorista"] == str(correcao["cartao_motorista"]) and
+                        sessao["inicio_sessao"] == str(correcao["inicio_sessao"]) and
+                        sessao["fim_sessao"] == str(correcao["fim_sessao"])
+                    ):
+                        sessao_encontrada = identificacao
+                        break
+
+                if sessao_encontrada:
+                    combo_sessao.set(sessao_encontrada)
+
+                combo_nova_data.set(correcao["data_nova"])
 
             if correcao["tipo"] == "veiculo":
 
@@ -6126,10 +6744,37 @@ def gerenciar_correcoes_bilhetagem():
                     correcao["carro_novo"]
                 )
 
-            else:
+            elif correcao["tipo"] == "linha":
 
                 combo_nova_linha.set(
                     correcao["linha_nova"]
+                )
+
+            elif correcao["tipo"] == "empresa":
+
+                atualizar_empresas()
+
+                combo_empresa.set(
+                    correcao["empresa_antiga"]
+                )
+
+                todas_empresas = sorted(
+                    df_bilhetagem["empresa"]
+                    .dropna()
+                    .astype(str)
+                    .unique()
+                    .tolist()
+                )
+
+                novas_empresas = [
+                    empresa for empresa in todas_empresas
+                    if empresa != correcao["empresa_antiga"]
+                ]
+
+                combo_nova_empresa["values"] = novas_empresas
+
+                combo_nova_empresa.set(
+                    correcao["empresa_nova"]
                 )
 
             combo_tipo.focus_set()
@@ -6173,6 +6818,60 @@ def gerenciar_correcoes_bilhetagem():
 
             tipo = combo_tipo.get()
 
+            if tipo == "Data":
+
+                if not combo_sessao.get():
+
+                    messagebox.showwarning(
+                        "Atenção",
+                        "Selecione a sessão do motorista.",
+                        parent=janela_add
+                    )
+
+                    return
+
+                if not combo_nova_data.get():
+
+                    messagebox.showwarning(
+                        "Atenção",
+                        "Selecione a nova data.",
+                        parent=janela_add
+                    )
+
+                    return
+
+                if combo_nova_data.get() == combo_data.get():
+
+                    messagebox.showwarning(
+                        "Atenção",
+                        "A nova data deve ser diferente da data original.",
+                        parent=janela_add
+                    )
+
+                    return
+
+            if tipo == "Empresa":
+
+                if not combo_empresa.get():
+
+                    messagebox.showwarning(
+                        "Atenção",
+                        "Selecione a empresa atual.",
+                        parent=janela_add
+                    )
+
+                    return
+
+                if not combo_nova_empresa.get():
+
+                    messagebox.showwarning(
+                        "Atenção",
+                        "Selecione a nova empresa.",
+                        parent=janela_add
+                    )
+
+                    return
+
             if tipo == "Veículo":
 
                 correcao = {
@@ -6183,7 +6882,7 @@ def gerenciar_correcoes_bilhetagem():
                     "carro_novo": combo_novo_carro.get()
                 }
 
-            else:
+            elif tipo == "Linha":
 
                 correcao = {
                     "tipo": "linha",
@@ -6192,6 +6891,44 @@ def gerenciar_correcoes_bilhetagem():
                     "linha_antiga": combo_linha.get(),
                     "linha_nova": combo_nova_linha.get()
                 }
+
+            elif tipo == "Empresa":
+
+                correcao = {
+                    "tipo": "empresa",
+                    "data": combo_data.get(),
+                    "carro": combo_carro.get(),
+                    "linha": combo_linha.get(),
+                    "empresa_antiga": combo_empresa.get(),
+                    "empresa_nova": combo_nova_empresa.get()
+                }
+
+
+            elif tipo == "Data":
+
+                sessao = sessoes_disponiveis.get(combo_sessao.get())
+
+                if not sessao:
+
+                    messagebox.showwarning(
+                        "Atenção",
+                        "Não foi possível identificar a sessão selecionada.",
+                        parent=janela_add
+                    )
+
+                    return
+
+                correcao = {
+                    "tipo": "data",
+                    "data": combo_data.get(),
+                    "data_nova": combo_nova_data.get(),
+                    "carro": combo_carro.get(),
+                    "cartao_motorista": sessao["cartao_motorista"],
+                    "inicio_sessao": sessao["inicio_sessao"],
+                    "fim_sessao": sessao["fim_sessao"],
+                    "linha": combo_linha.get()
+                }
+
 
             for c in correcoes_bilhetagem:
 
@@ -6219,6 +6956,7 @@ def gerenciar_correcoes_bilhetagem():
 
             salvar_correcoes_bilhetagem()
             atualizar_sistema()
+
 
             messagebox.showinfo(
                 "Sucesso",
@@ -6297,12 +7035,33 @@ def gerenciar_correcoes_bilhetagem():
                 f"Linha: {correcao['linha']}"
             )
 
-        else:
+        elif correcao["tipo"] == "linha":
 
             texto = (
                 f"Data: {correcao['data']}\n\n"
                 f"Carro: {correcao['carro']}\n"
                 f"Linha: {correcao['linha_antiga']} → {correcao['linha_nova']}"
+            )
+
+        elif correcao["tipo"] == "empresa":
+
+            texto = (
+                f"Data: {correcao['data']}\n\n"
+                f"Carro: {correcao['carro']}\n"
+                f"Linha: {correcao['linha']}\n"
+                f"Empresa: {correcao['empresa_antiga']} → {correcao['empresa_nova']}"
+            )
+
+        elif correcao["tipo"] == "data":
+
+            texto = (
+                f"Data original: {correcao['data']}\n"
+                f"Nova data: {correcao['data_nova']}\n\n"
+                f"Veículo: {correcao['carro']}\n"
+                f"Cartão do motorista: {correcao['cartao_motorista']}\n"
+                f"Linha: {correcao['linha']}\n"
+                f"Início da sessão: {correcao['inicio_sessao']}\n"
+                f"Fim da sessão: {correcao['fim_sessao']}"
             )
 
         resposta = messagebox.askyesno(
@@ -7681,52 +8440,52 @@ def exportar_pdf_executivo():
 
     y = 690
 
-    pdf.drawString(60, y, f"Receita Total:")
+    pdf.drawString(60, y, "Receita Total:")
     pdf.drawString(300, y, f"R$ {receita_total:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
 
     y -= 30
 
-    pdf.drawString(60, y, f"Passageiros Totais:")
+    pdf.drawString(60, y, "Passageiros Totais:")
     pdf.drawString(300, y, f"{passageiros_total:,}".replace(",", "."))
 
     y -= 25
 
-    pdf.drawString(60, y, f"Passageiros Pagantes:")
+    pdf.drawString(60, y, "Passageiros Pagantes:")
     pdf.drawString(300, y, f"{passageiros_pagantes:,}".replace(",", "."))
 
     y -= 25
 
-    pdf.drawString(60, y, f"Passageiros Equivalentes:")
+    pdf.drawString(60, y, "Passageiros Equivalentes:")
     pdf.drawString(300, y, f"{peq:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
 
     y -= 25
 
-    pdf.drawString(60, y, f"Integrações:")
+    pdf.drawString(60, y, "Integrações:")
     pdf.drawString(300, y, f"{total_integracoes:,}".replace(",", "."))
 
     y -= 25
 
-    pdf.drawString(60, y, f"Gratuidades:")
+    pdf.drawString(60, y, "Gratuidades:")
     pdf.drawString(300, y, f"{total_gratuidade:,}".replace(",", "."))
 
     y -= 25
 
-    pdf.drawString(60, y, f"Ticket Médio:")
+    pdf.drawString(60, y, "Ticket Médio:")
     pdf.drawString(300, y, f"R$ {ticket_medio:.2f}".replace(".", ","))
 
     y -= 40
 
-    pdf.drawString(60, y, f"Carros Operados:")
+    pdf.drawString(60, y, "Carros Operados:")
     pdf.drawString(300, y, str(carros_operados))
 
     y -= 25
 
-    pdf.drawString(60, y, f"Linhas Operadas:")
+    pdf.drawString(60, y, "Linhas Operadas:")
     pdf.drawString(300, y, str(linhas_operadas))
 
     y -= 25
 
-    pdf.drawString(60, y, f"Motoristas Operados:")
+    pdf.drawString(60, y, "Motoristas Operados:")
     pdf.drawString(300, y, str(motoristas_operados))
 
     # PARTICIPAÇÃO
@@ -7952,7 +8711,7 @@ janela = tk.Tk()
 try:
     icone = PhotoImage(file=resource_path("siaof.png"))
     janela.iconphoto(True, icone)
-except Exception as erro:
+except (tk.TclError, OSError) as erro:
     print(f"Ícone não carregado: {erro}")
 
 janela.title("SIAOF - Sistema Integrado de Análise Operacional e Financeiro")
@@ -8195,8 +8954,6 @@ def menu_relatorios_pdf():
 
 
 def troca_veiculo_manual():
-
-    global correcoes_troca_veiculo
 
     # ==========================================
     # VERIFICAÇÕES
@@ -8504,31 +9261,41 @@ def troca_veiculo_manual():
         if not resposta:
             return
 
+
         # --------------------------------------
         # SALVA A TROCA
         # --------------------------------------
 
         nova_correcao = {
-
             "data": data,
-
             "veiculo_1": veiculo_1,
-
             "veiculo_2": veiculo_2
-
         }
 
-        correcoes_troca_veiculo.append(
-            nova_correcao
-        )
+        correcoes_troca_veiculo.append(nova_correcao)
 
-        salvar_correcoes_troca_veiculo()
+        try:
+            salvar_correcoes_troca_veiculo()
+
+        except (OSError, TypeError, ValueError) as erro:
+
+            # Remove a nova correção da memória
+            correcoes_troca_veiculo.pop()
+
+            messagebox.showerror(
+                "Erro ao salvar",
+                f"Não foi possível salvar a troca:\n\n{erro}",
+                parent=janela_troca
+            )
+
+            return
 
         # --------------------------------------
         # RECALCULA O SISTEMA
         # --------------------------------------
 
         atualizar_sistema()
+
 
         # --------------------------------------
         # MENSAGEM
@@ -8573,7 +9340,6 @@ def troca_veiculo_manual():
 
 def gerenciar_trocas_veiculos():
 
-    global correcoes_troca_veiculo
 
     janela_lista = tk.Toplevel()
     janela_lista.title("Gerenciar Trocas de Veículos")
@@ -8758,6 +9524,11 @@ def gerenciar_trocas_veiculos():
             if not confirmar:
                 return
 
+
+            # Guarda os dados anteriores antes de alterar
+            correcao_anterior = correcoes_troca_veiculo[indice].copy()
+
+            # Aplica a nova correção
             correcoes_troca_veiculo[indice] = {
                 "data": data,
                 "veiculo_1": veiculo_1,
@@ -8766,12 +9537,18 @@ def gerenciar_trocas_veiculos():
 
             try:
                 salvar_correcoes_troca_veiculo()
-            except Exception as erro:
+
+            except (OSError, TypeError, ValueError) as erro:
+
+                # Restaura os dados anteriores na memória
+                correcoes_troca_veiculo[indice] = correcao_anterior
+
                 messagebox.showerror(
                     "Erro ao salvar",
                     str(erro),
                     parent=janela_edicao
                 )
+
                 return
 
             atualizar_lista()
@@ -8783,6 +9560,7 @@ def gerenciar_trocas_veiculos():
                 "Troca atualizada com sucesso!",
                 parent=janela_lista
             )
+
 
         tk.Button(
             janela_edicao,
@@ -8816,7 +9594,7 @@ def gerenciar_trocas_veiculos():
 
         try:
             salvar_correcoes_troca_veiculo()
-        except Exception as erro:
+        except (OSError, TypeError, ValueError) as erro:
             correcoes_troca_veiculo.insert(indice, removida)
 
             messagebox.showerror(
@@ -8927,7 +9705,6 @@ def menu_conferencias():
 
 def analise_aplicacoes_gui():
 
-    global df_bilhetagem
 
     # ==========================================
     # VERIFICAR SE EXISTEM DADOS
@@ -10528,7 +11305,7 @@ def analise_aplicacoes_gui():
                     parent=janela_motoristas
                 )
 
-            except Exception as erro:
+            except (OSError, ValueError, KeyError, ImportError, TypeError) as erro:
 
                 messagebox.showerror(
                     "Erro na Exportação",
@@ -10562,6 +11339,117 @@ def analise_aplicacoes_gui():
         width=15,
         command=janela.destroy
     ).pack(pady=10)
+
+
+
+def atualizar_historico_evasao_gui():
+
+    from tkinter import messagebox
+    from analise_evasao.integracao import integrar_base_operacional
+
+    try:
+        # Garante que as correções estejam carregadas
+        carregar_correcoes()
+
+        # Gera a Base Operacional atual
+        df = criar_base_operacional()
+
+        if df is None or df.empty:
+            messagebox.showwarning(
+                "Atenção",
+                "Não foi possível gerar a Base Operacional."
+            )
+            return
+
+        # Prepara os dados para apresentar o resumo
+        from analise_evasao.dados import preparar_historico_operacional
+
+        base_preparada = preparar_historico_operacional(
+            df,
+            correcoes_km
+        )
+
+
+        # Resumo dos registros preparados
+        total = len(base_preparada)
+
+        validos = (
+            base_preparada["status_dados"] == "VALIDO"
+        ).sum()
+
+        pendentes = (
+            base_preparada["status_dados"] == "PENDENTE"
+        ).sum()
+
+        # Identifica o período dos dados
+        datas = pd.to_datetime(
+            base_preparada["data"],
+            errors="coerce"
+        ).dropna()
+
+        if datas.empty:
+            messagebox.showwarning(
+                "Atenção",
+                "Não foram encontradas datas válidas."
+            )
+            return
+
+        data_inicial = datas.min().strftime("%d/%m/%Y")
+        data_final = datas.max().strftime("%d/%m/%Y")
+
+        # Identifica as empresas presentes
+        empresas = sorted(
+            base_preparada["empresa"].dropna().unique()
+        )
+
+        lista_empresas = ", ".join(empresas)
+
+        # Identifica quantas combinações de data e empresa
+        # serão atualizadas
+        combinacoes = base_preparada[
+            ["data", "empresa"]
+        ].drop_duplicates()
+
+        total_combinacoes = len(combinacoes)
+
+        mensagem = (
+            "CONFIRMAÇÃO DA ATUALIZAÇÃO DO HISTÓRICO\n\n"
+            f"Período: {data_inicial} até {data_final}\n"
+            f"Empresas: {lista_empresas}\n"
+            f"Dias/empresas a atualizar: {total_combinacoes}\n\n"
+            f"Total de registros: {total}\n"
+            f"Registros válidos: {validos}\n"
+            f"Registros pendentes: {pendentes}\n\n"
+            "ATENÇÃO:\n"
+            "Os registros existentes das mesmas datas e empresas "
+            "serão substituídos pelos novos dados.\n\n"
+            "Deseja continuar?"
+        )
+
+        if not messagebox.askyesno(
+            "Confirmar atualização",
+            mensagem
+        ):
+            return
+
+
+        # Atualiza o histórico oficial
+        resultado = integrar_base_operacional(
+            df,
+            correcoes_km
+        )
+
+        messagebox.showinfo(
+            "Histórico atualizado",
+            f"Histórico atualizado com sucesso!\n\n"
+            f"Total de registros no histórico: {len(resultado)}"
+        )
+
+    except Exception as erro:
+        messagebox.showerror(
+            "Erro na atualização",
+            f"Não foi possível atualizar o histórico:\n\n{erro}"
+        )
 
 
 def menu_analises():
@@ -10624,6 +11512,11 @@ def menu_analises():
         parent=janela_analise
     ).pack(pady=3)
 
+    criar_botao(
+        "🔄 Atualizar Histórico de Evasão",
+        atualizar_historico_evasao_gui,
+        parent=janela_analise
+    ).pack(pady=3)
 
 def criar_botao(texto, comando, habilitado=True, parent=None):
     botao = tk.Button(

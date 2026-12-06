@@ -72,6 +72,8 @@ def extrair_dados_pdf(caminho_pdf):
             cartao_motorista_atual = None
             empresa_atual = None
             data_operacao = None
+            inicio_sessao = None
+            fim_sessao = None
             
             for linha in linhas:
                                   
@@ -87,12 +89,40 @@ def extrair_dados_pdf(caminho_pdf):
                 # CAPTURA MOTORISTA
                 match_motorista = re.search(r'(54\.01\.\d+)\s+(.+)', linha)
 
+                # CAPTURA HORÁRIO DE INÍCIO DA SESSÃO
+                match_inicio = re.search(
+                    r'In[ií]cio\s*:\s*(\d{2}/\d{2}/\d{4})\s+(\d{2}:\d{2}:\d{2})',
+                    linha,
+                    re.IGNORECASE
+                )
+
+                if match_inicio:
+                    inicio_sessao = (
+                        f"{match_inicio.group(1)} {match_inicio.group(2)}"
+                    )
+
+
+                # CAPTURA HORÁRIO DE FIM DA SESSÃO
+                match_fim = re.search(
+                    r'Fim\s*:\s*(\d{2}/\d{2}/\d{4})\s+(\d{2}:\d{2}:\d{2})',
+                    linha,
+                    re.IGNORECASE
+                )
+
+                if match_fim:
+                    fim_sessao = (
+                        f"{match_fim.group(1)} {match_fim.group(2)}"
+                    )
+
                 data_match = re.search(
                     r'(\d{2}/\d{2}/\d{4})',
                     linha
                 )
 
-                if data_match:
+                if match_inicio:
+                    data_operacao = match_inicio.group(1)
+
+                elif data_match and data_operacao is None:
                     data_operacao = data_match.group(1)
 
                 if match_motorista:
@@ -138,6 +168,8 @@ def extrair_dados_pdf(caminho_pdf):
                         "linha": linha_rota,
                         "motorista": motorista_atual,
                         "cartao_motorista": cartao_motorista_atual,
+                        "inicio_sessao": inicio_sessao,
+                        "fim_sessao": fim_sessao,
                         "unidade": unidade,
                         "tipo": tipo,
                         "quantidade": qtd,
