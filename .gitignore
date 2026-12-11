@@ -14,6 +14,13 @@ dist/
 # Arquivos de correção e dados locais
 correcoes_bilhetagem.json
 correcoes_km.json
+correcoes_troca_veiculo.json
+
+# Relatórios e bases operacionais
+*.pdf
+*.csv
+*.xlsx
+*.xls
 
 # Banco de dados local
 *.db
